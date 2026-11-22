@@ -5,7 +5,7 @@ import Foundation
 /// Layout verified against actool's reference Assets.car:
 ///
 ///   MLEC magic        4 bytes
-///   pixelMode         u32  (1 = with alpha, 3 = opaque, see PixelMode)
+///   flags             u32  (bit 1 marks the bitmap opaque, see Flags)
 ///   compression       u32  (4 = LZFSE)
 ///   chunkCount        u32  (1 or 3)
 ///   then chunkCount * KCBC chunks
@@ -31,16 +31,17 @@ enum MLECBody {
         (Int(width) * 4 + 31) & ~31
     }
 
-    /// The u32 after the MLEC magic. actool writes 1 for every image with
-    /// transparency (534 of 534 renditions in Xcode's own catalogs) and 3 only
-    /// in app icon catalogs (the store icon, icon atlases). iOS treats a 3
-    /// bitmap as opaque: its transparent pixels come out black.
-    enum PixelMode: UInt32 {
-        case alpha = 1
-        case opaque = 3
+    /// The u32 after the MLEC magic. Bit 1 marks the bitmap opaque, and actool
+    /// sets it only when every pixel's alpha is 255, whatever the asset kind
+    /// (actool 27.3: an opaque imageset gets 2 with deepmap2, a transparent
+    /// one 0; with LZFSE the values are 3 and 1). iOS draws the transparent
+    /// pixels of a bitmap marked opaque as black.
+    static func flags(pixelsBGRA: [UInt8]) -> UInt32 {
+        let opaque = stride(from: 3, to: pixelsBGRA.count, by: 4).allSatisfy { pixelsBGRA[$0] == 255 }
+        return opaque ? 3 : 1
     }
 
-    static func encode(width: UInt32, height: UInt32, pixelsBGRA: [UInt8], pixelMode: PixelMode = .alpha) -> Data {
+    static func encode(width: UInt32, height: UInt32, pixelsBGRA: [UInt8]) -> Data {
         let packedRow = Int(width) * 4
         let bytesPerRow = Self.bytesPerRow(width: width)
         var padded = pixelsBGRA
@@ -67,7 +68,7 @@ enum MLECBody {
 
         var w = ByteWriter()
         w.writeFourCC("MLEC")
-        w.writeLE(pixelMode.rawValue)           // 1 = with alpha, 3 = opaque (app icons)
+        w.writeLE(flags(pixelsBGRA: pixelsBGRA)) // 3 = opaque, 1 = with alpha
         w.writeLE(UInt32(4))                    // compression: 4 = LZFSE
         w.writeLE(chunkCount)
 
