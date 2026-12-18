@@ -1,4 +1,10 @@
 import Foundation
+import Subprocess
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
 
 /// Produces PNG bytes from an SVG source at a requested pixel size.
 ///
@@ -20,7 +26,7 @@ public protocol SVGRasterizer: Sendable {
     /// pixels. Throws if rasterisation fails for any reason; the caller wraps
     /// the underlying error into `XCAssetCompilerError.svgRasterizationFailed`
     /// before surfacing it to the user.
-    func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) throws -> Data
+    func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) async throws -> Data
 }
 
 /// Default `SVGRasterizer` implementation: shells out to `rsvg-convert`.
@@ -45,9 +51,7 @@ public struct RsvgConvertRasterizer: SVGRasterizer {
         self.executablePath = executablePath
     }
 
-    public func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) throws -> Data {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
+    public func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) async throws -> Data {
         // When executablePath is /usr/bin/env, prepend "rsvg-convert" so env
         // resolves it from PATH; otherwise the caller has already given us
         // the full path and we just pass the format/size flags.
@@ -65,58 +69,30 @@ public struct RsvgConvertRasterizer: SVGRasterizer {
         // so rsvg-convert produces exactly the requested pixel grid. No
         // aspect-ratio flag is needed; passing one would also be version-
         // sensitive across librsvg releases.
-        process.arguments = arguments
 
-        let stdinPipe = Pipe()
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardInput = stdinPipe
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
+        let result: ExecutionResult<Void, DataOutput, StringOutput<UTF8>>
         do {
-            try process.run()
-        } catch {
+            result = try await Subprocess.run(
+                .path(FilePath(executablePath)),
+                arguments: Arguments(arguments),
+                input: .data(svgData),
+                output: .data(limit: .max),
+                error: .string(limit: .max)
+            )
+        } catch let error as SubprocessError where error.code == .spawnFailed || error.code == .executableNotFound {
             throw RasterizationError(
                 "Could not launch rsvg-convert via \(executablePath); "
                 + "install librsvg2-tools (Linux) or `brew install librsvg` (macOS), "
                 + "or supply an alternative SVGRasterizer. Underlying error: \(error)"
             )
+        } catch {
+            throw RasterizationError("Failed to run rsvg-convert: \(error)")
         }
 
-        // Stream the SVG bytes into stdin on a background queue so we can
-        // drain stdout concurrently. Sequential write-then-read deadlocks
-        // once the SVG exceeds the OS pipe buffer (~64 KiB on Linux,
-        // smaller on macOS): rsvg-convert blocks writing PNG bytes into a
-        // full stdout pipe nobody is reading, while we block writing the
-        // tail of the SVG into a full stdin pipe nobody is draining.
-        let stdinHandle = stdinPipe.fileHandleForWriting
-        let writeErrorBox = ErrorBox()
-        let writeSemaphore = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
-            defer { writeSemaphore.signal() }
-            do {
-                try stdinHandle.write(contentsOf: svgData)
-                try stdinHandle.close()
-            } catch {
-                writeErrorBox.set(error)
-                try? stdinHandle.close()
-            }
+        guard result.terminationStatus.isSuccess else {
+            throw RasterizationError("rsvg-convert \(result.terminationStatus): \(result.standardError)")
         }
-
-        let stdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        writeSemaphore.wait()
-        process.waitUntilExit()
-
-        if let writeError = writeErrorBox.get() {
-            throw RasterizationError("Failed to stream SVG to rsvg-convert: \(writeError)")
-        }
-
-        guard process.terminationStatus == 0 else {
-            throw RasterizationError("rsvg-convert exited \(process.terminationStatus): \(String(decoding: stderr, as: UTF8.self))")
-        }
-        return stdout
+        return result.standardOutput
     }
 
     /// Internal error type thrown by rasteriser steps. The catalog compiler
@@ -126,14 +102,5 @@ public struct RsvgConvertRasterizer: SVGRasterizer {
     private struct RasterizationError: Error, CustomStringConvertible {
         var description: String
         init(_ description: String) { self.description = description }
-    }
-
-    /// Lock-protected box for passing an Error across the stdin-writer
-    /// thread boundary without tripping Swift 6's sendability checks.
-    private final class ErrorBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var error: Error?
-        func set(_ error: Error) { lock.lock(); defer { lock.unlock() }; self.error = error }
-        func get() -> Error? { lock.lock(); defer { lock.unlock() }; return error }
     }
 }

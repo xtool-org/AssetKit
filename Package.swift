@@ -15,6 +15,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/tayloraswift/swift-png", from: "4.5.0"),
+        .package(url: "https://github.com/swiftlang/swift-subprocess", from: "1.0.3"),
     ],
     targets: [
         .target(
@@ -27,6 +28,7 @@ let package = Package(
             name: "AssetKit",
             dependencies: [
                 .product(name: "PNG", package: "swift-png"),
+                .product(name: "Subprocess", package: "swift-subprocess"),
                 "CLZFSE",
             ]
         ),
@@ -35,6 +37,7 @@ let package = Package(
             dependencies: [
                 "AssetKit",
                 "CLZFSE",
+                .product(name: "Subprocess", package: "swift-subprocess"),
             ],
             resources: [
                 .copy("Fixtures"),

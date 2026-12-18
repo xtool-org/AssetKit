@@ -8,7 +8,7 @@ enum ImageRenderer {
     static func renditions(
         for set: LoadedImageSet,
         svgRasterizer: any SVGRasterizer
-    ) throws -> [Rendition] {
+    ) async throws -> [Rendition] {
         var out: [Rendition] = []
         for image in set.contents.images {
             guard let filename = image.filename, !filename.isEmpty else { continue }
@@ -40,7 +40,7 @@ enum ImageRenderer {
                     appearance: appearance,
                     filename: filename
                 )
-                out.append(contentsOf: try SVGSource.renditions(
+                out.append(contentsOf: try await SVGSource.renditions(
                     bytes: bytes,
                     context: ctx,
                     rasteriser: svgRasterizer

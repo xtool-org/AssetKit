@@ -1,4 +1,5 @@
 import Foundation
+import Subprocess
 import Testing
 @testable import AssetKit
 
@@ -16,7 +17,7 @@ struct AssetutilParseTests {
 
     @Test(
         "assetutil parses the compiled Assets.car and reports expected fields",
-        .enabled(if: ProcessLauncher.isAvailable)
+        .enabled(if: FileManager.default.fileExists(atPath: "/usr/bin/xcrun"))
     )
     func parsesCleanly() async throws {
         let bundle = Bundle.module
@@ -42,21 +43,22 @@ struct AssetutilParseTests {
         let carURL = scratch.appendingPathComponent("Assets.car")
         try result.carData.write(to: carURL)
 
-        let invocation = try ProcessLauncher.run(
-            executable: "/usr/bin/xcrun",
-            arguments: ["assetutil", "--info", carURL.path]
+        let invocation = try await Subprocess.run(
+            .path("/usr/bin/xcrun"),
+            arguments: ["assetutil", "--info", carURL.path],
+            output: .data(limit: .max),
+            error: .string(limit: .max)
         )
 
-        if invocation.exitCode != 0 {
-            let stderr = String(decoding: invocation.stderr, as: UTF8.self)
+        if !invocation.terminationStatus.isSuccess {
             Issue.record("""
-            xcrun assetutil exited \(invocation.exitCode):
-            \(stderr)
+            xcrun assetutil \(invocation.terminationStatus):
+            \(invocation.standardError)
             """)
             return
         }
 
-        guard let entries = try JSONSerialization.jsonObject(with: invocation.stdout) as? [[String: Any]] else {
+        guard let entries = try JSONSerialization.jsonObject(with: invocation.standardOutput) as? [[String: Any]] else {
             Issue.record("assetutil output did not parse as a JSON array of objects")
             return
         }
@@ -93,38 +95,5 @@ struct AssetutilParseTests {
         #expect(header["StorageVersion"] as? Int == 17, "StorageVersion mismatch")
         #expect(header["Platform"] as? String == "ios", "Platform mismatch")
         #expect(header["SchemaVersion"] as? Int == 2, "SchemaVersion mismatch")
-    }
-}
-
-private enum ProcessLauncher {
-    struct Invocation {
-        var exitCode: Int32
-        var stdout: Data
-        var stderr: Data
-    }
-
-    static var isAvailable: Bool {
-        #if os(macOS)
-        return FileManager.default.fileExists(atPath: "/usr/bin/xcrun")
-        #else
-        return false
-        #endif
-    }
-
-    static func run(executable: String, arguments: [String]) throws -> Invocation {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        try process.run()
-        process.waitUntilExit()
-        return Invocation(
-            exitCode: process.terminationStatus,
-            stdout: stdout.fileHandleForReading.readDataToEndOfFile(),
-            stderr: stderr.fileHandleForReading.readDataToEndOfFile()
-        )
     }
 }

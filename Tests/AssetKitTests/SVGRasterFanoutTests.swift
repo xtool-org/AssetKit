@@ -55,15 +55,15 @@ struct SVGRasterFanoutTests {
 
     @Test(
         "Real rsvg-convert default produces valid PNG bytes",
-        .enabled(if: RsvgConvertProbe.isAvailable)
+        .enabled { await RsvgConvertProbe.isAvailable() }
     )
-    func realRsvgConvertProducesPNG() throws {
+    func realRsvgConvertProducesPNG() async throws {
         let svg = Data("""
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10">
           <rect width="10" height="10" fill="#ff0000"/>
         </svg>
         """.utf8)
-        let png = try RsvgConvertRasterizer().rasterize(svgData: svg, pixelWidth: 20, pixelHeight: 20)
+        let png = try await RsvgConvertRasterizer().rasterize(svgData: svg, pixelWidth: 20, pixelHeight: 20)
         // PNG signature.
         let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
         #expect(Array(png.prefix(8)) == signature)
@@ -91,7 +91,7 @@ struct SVGRasterFanoutTests {
         let loaded = try await loader.load(catalog: fixtureURL)
         var renditions: [Rendition] = []
         for imageSet in loaded.imageSets {
-            renditions.append(contentsOf: try ImageRenderer.renditions(
+            renditions.append(contentsOf: try await ImageRenderer.renditions(
                 for: imageSet,
                 svgRasterizer: svgRasterizer
             ))
