@@ -83,7 +83,7 @@ public struct XCAssetCompiler: Sendable {
         var renditions: [Rendition] = []
 
         for imageSet in loaded.imageSets {
-            renditions.append(contentsOf: try ImageRenderer.renditions(
+            renditions.append(contentsOf: try await ImageRenderer.renditions(
                 for: imageSet,
                 svgRasterizer: svgRasterizer
             ))

@@ -17,7 +17,7 @@ enum SVGSource {
         bytes: Data,
         context: Context,
         rasteriser: any SVGRasterizer
-    ) throws -> [Rendition] {
+    ) async throws -> [Rendition] {
         var out: [Rendition] = []
 
         // 1. Vector source rendition (forward-friendly; small bytes;
@@ -54,7 +54,7 @@ enum SVGSource {
             let factor = UInt32(scale.factor)
             let (rw, rh, rgba): (UInt32, UInt32, [UInt8])
             do {
-                let pngData = try rasteriser.rasterize(
+                let pngData = try await rasteriser.rasterize(
                     svgData: bytes,
                     pixelWidth: intrinsic.width * factor,
                     pixelHeight: intrinsic.height * factor

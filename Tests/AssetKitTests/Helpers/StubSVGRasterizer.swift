@@ -1,5 +1,6 @@
 import Foundation
 import PNG
+import Subprocess
 @testable import AssetKit
 
 /// Deterministic test-only `SVGRasterizer`. Produces a real PNG of exactly
@@ -18,10 +19,8 @@ final class StubSVGRasterizer: SVGRasterizer, @unchecked Sendable {
         return _calls
     }
 
-    func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) throws -> Data {
-        lock.lock()
-        _calls.append((pixelWidth, pixelHeight))
-        lock.unlock()
+    func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) async throws -> Data {
+        lock.withLock { _calls.append((pixelWidth, pixelHeight)) }
         let pixelCount = Int(pixelWidth) * Int(pixelHeight)
         // Solid magenta — distinctive so a misrouted pixel buffer is
         // visually obvious in any downstream diagnostic.
@@ -47,18 +46,7 @@ struct MemoryBytestreamDestination: PNG.BytestreamDestination {
 }
 
 enum RsvgConvertProbe {
-    static var isAvailable: Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["which", "rsvg-convert"]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        do {
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus == 0
-        } catch {
-            return false
-        }
+    static func isAvailable() async -> Bool {
+        (try? await Executable.name("rsvg-convert").resolveExecutablePath(in: .inherit)) != nil
     }
 }
