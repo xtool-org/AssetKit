@@ -53,10 +53,6 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
     --app-icon AppIcon --output-partial-info-plist out/partial.plist Assets.xcassets
 ```
 
-Asset symbol generation (`--generate-swift-asset-symbols` and related flags) is
-not supported yet: the requested files are written without any symbols, with a
-warning. Set `ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO` to skip it.
-
 ## What it supports
 
 - `.imageset`
@@ -66,6 +62,7 @@ warning. Set `ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO` to skip it.
 - `.colorset` (sRGB and display-P3, hex or float components, dark/light appearances)
 - `.appiconset` (per-idiom and per-size, with the loose-PNG fallback that SpringBoard expects alongside `Assets.car`). PNG sources only; SVG/JPG are rejected because SpringBoard's icon-render pipeline requires PNG.
   - Single-size icons (Xcode 14+: one 1024x1024 `universal` / `platform: ios` entry): the iPhone, iPad and Settings/Spotlight/notification sizes are generated from the master by area-averaged downscaling, and the master is kept as the store icon. The master must be exactly 1024x1024. Dark and tinted (iOS 18) entries are skipped: the default icon is used for every appearance.
+- Asset symbol generation (`GeneratedAssetSymbols.swift`, `.h` and `-Index.plist`, through `ACTool`'s `--generate-swift-asset-symbols`, `--generate-objc-asset-symbols` and `--generate-asset-symbol-index`), so `Image(.logo)` and `UIColor(resource: .brand)` work as they do with Xcode. The output matches actool's: the same naming rules and UIKit/AppKit/SwiftUI conveniences, the backwards-deployment shims for deployment targets below iOS 17, and the `#warning`s for asset names that don't make usable symbols.
 
 ## What it deliberately doesn't support
 

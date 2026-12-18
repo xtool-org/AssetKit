@@ -164,34 +164,6 @@ struct ACToolTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("deps/deps").path))
     }
 
-    @Test("Asset symbol generation writes empty files")
-    func assetSymbols() async throws {
-        let root = try TestCatalog.makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: ["Accent"])
-
-        let tool = try ACTool(arguments: [
-            "--output-format", "human-readable-text",
-            "--compile", "out",
-            "--bundle-identifier", "com.example.App",
-            "--generate-swift-asset-symbol-extensions", "NO",
-            "--generate-swift-asset-symbols", "sym/GeneratedAssetSymbols.swift",
-            "--generate-objc-asset-symbols", "sym/GeneratedAssetSymbols.h",
-            "--generate-asset-symbol-index", "sym/GeneratedAssetSymbols-Index.plist",
-            "A.xcassets",
-        ])
-        let output = String(decoding: try await tool.run(workingDirectory: root), as: UTF8.self)
-        #expect(output.contains("warning: Asset symbol generation is not supported yet"))
-
-        let sym = root.appendingPathComponent("sym")
-        for name in ["GeneratedAssetSymbols.swift", "GeneratedAssetSymbols.h", "GeneratedAssetSymbols-Index.plist"] {
-            #expect(FileManager.default.fileExists(atPath: sym.appendingPathComponent(name).path))
-        }
-        #expect(try plist(Data(contentsOf: sym.appendingPathComponent("GeneratedAssetSymbols-Index.plist")))?.isEmpty == true)
-        // This invocation doesn't compile the catalog.
-        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("out").path))
-    }
-
     @Test("Only iOS platforms are supported")
     func unsupportedPlatform() async throws {
         let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])

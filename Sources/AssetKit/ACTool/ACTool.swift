@@ -10,8 +10,9 @@ import Foundation
 /// - `--print-asset-tag-combinations`, used with on-demand resources (always
 ///   empty, since AssetKit doesn't support asset tags).
 ///
-/// Asset symbol generation (`--generate-swift-asset-symbols` and friends) is
-/// not supported yet: the requested files are written without any symbols.
+/// - `--generate-swift-asset-symbols`, `--generate-objc-asset-symbols` and
+///   `--generate-asset-symbol-index`, which write the asset symbol files
+///   (`GeneratedAssetSymbols.swift` and friends) instead of compiling.
 ///
 /// Like actool, everything is reported on stdout, in the format chosen with
 /// `--output-format` (xml1 by default).
@@ -82,7 +83,7 @@ public struct ACTool: Sendable {
         report.diagnosticLocation = catalogs.first?.path
 
         if options.generatesAssetSymbols {
-            writeEmptyAssetSymbols(resolve: resolve, report: &report)
+            await generateAssetSymbols(catalogs: catalogs, resolve: resolve, report: &report)
             return
         }
 
@@ -160,39 +161,77 @@ public struct ACTool: Sendable {
         }
     }
 
-    /// SwiftBuild asks for asset symbols by default (on a separate actool
-    /// invocation, which doesn't compile anything). Generation isn't
-    /// implemented yet, so write empty files: builds succeed unless code
-    /// uses the generated symbols.
-    private func writeEmptyAssetSymbols(resolve: (String) -> URL, report: inout ACToolReport) {
-        let comment = "// Asset symbol generation is not supported by AssetKit yet.\n"
-        var files: [(path: String, contents: Data)] = []
+    /// SwiftBuild asks for asset symbols on a separate actool invocation,
+    /// which doesn't compile anything.
+    private func generateAssetSymbols(
+        catalogs: [URL],
+        resolve: (String) -> URL,
+        report: inout ACToolReport
+    ) async {
+        let loaded: [LoadedCatalog]
+        do {
+            var result: [LoadedCatalog] = []
+            for catalog in catalogs {
+                result.append(try await CatalogLoader().load(catalog: catalog))
+            }
+            loaded = result
+        } catch {
+            report.error(String(describing: error))
+            return
+        }
+
+        func isNo(_ value: String?) -> Bool { value?.uppercased() == "NO" }
+
+        var symbolOptions = AssetSymbolGenerator.Options()
+        symbolOptions.bundleIdentifier = options.bundleIdentifier ?? ""
+        symbolOptions.generatesExtensions = !isNo(options.generateSwiftAssetSymbolExtensions)
+        symbolOptions.emitsWarnings = !isNo(options.generateAssetSymbolWarnings)
+        if !options.generateAssetSymbolFrameworkSupport.isEmpty {
+            symbolOptions.frameworks = options.generateAssetSymbolFrameworkSupport
+                .compactMap(AssetSymbolGenerator.Framework.init(rawValue:))
+        }
+
+        // ColorResource and ImageResource need iOS 17, so for older targets
+        // actool declares them itself. Asking for anything other than YES
+        // explicitly gives up on Swift symbols there instead.
+        let backwards = options.generateAssetSymbolBackwardsDeploymentSupport
+        let needsBackwardsDeployment = options.minimumDeploymentTarget
+            .flatMap { $0.split(separator: ".").first.flatMap { Int($0) } }
+            .map { $0 < 17 } ?? false
+        var swiftSymbols = true
+        if backwards?.uppercased() == "YES" {
+            symbolOptions.backwardsDeployment = true
+        } else if needsBackwardsDeployment {
+            if backwards == nil {
+                symbolOptions.backwardsDeployment = true
+            } else {
+                swiftSymbols = false
+            }
+        }
+
+        let generator = AssetSymbolGenerator(catalogs: loaded, options: symbolOptions)
+        var files: [(path: String, contents: () throws -> Data)] = []
         if let path = options.generateSwiftAssetSymbols {
-            files.append((path, Data(comment.utf8)))
+            files.append((path, { Data((swiftSymbols ? generator.swiftSource() : "").utf8) }))
         }
         if let path = options.generateObjcAssetSymbols {
-            files.append((path, Data(comment.utf8)))
+            files.append((path, { Data(generator.objcHeader().utf8) }))
         }
         if let path = options.generateAssetSymbolIndex {
-            let empty = try? PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .xml, options: 0)
-            files.append((path, empty ?? Data()))
+            files.append((path, generator.index))
         }
 
         var outputs: [String] = []
         for file in files {
             let url = resolve(file.path)
             do {
-                try write(file.contents, to: url)
+                try write(file.contents(), to: url)
                 outputs.append(url.path)
             } catch {
                 report.error("Could not write \(url.path): \(error)")
             }
         }
-        report.warning(
-            "Asset symbol generation is not supported yet, so no asset symbols were generated. "
-                + "Set ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS to NO to silence this warning."
-        )
-        report.outputFiles = outputs
+        report.outputFiles = outputs.sorted()
     }
 
     private func write(_ data: Data, to url: URL) throws {
