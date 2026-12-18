@@ -9,7 +9,7 @@ struct SingleSizeAppIconTests {
     func expandsMaster() async throws {
         let catalog = try makeCatalog(entries: [
             #"{ "filename": "icon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }"#,
-        ], master: solidPNG(size: 1024, rgba: (3, 246, 254, 255)))
+        ], master: solidMaster1024())
         defer { try? FileManager.default.removeItem(at: catalog) }
 
         let result = try await XCAssetCompiler(deploymentTarget: "17.0").compile(catalog: catalog)
@@ -126,6 +126,15 @@ private func makeCatalog(entries: [String], master: Data) throws -> URL {
     let json = #"{ "images": [\#(entries.joined(separator: ","))], "info": { "author": "xcode", "version": 1 } }"#
     try Data(json.utf8).write(to: set.appendingPathComponent("Contents.json"))
     return root
+}
+
+/// A 1024x1024 PNG filled with (3, 246, 254, 255). Checked in rather than
+/// encoded here: swift-png takes over a minute to encode it in a debug build.
+private func solidMaster1024() throws -> Data {
+    let url = try #require(Bundle.module.url(
+        forResource: "SolidMaster1024", withExtension: "png", subdirectory: "Fixtures"
+    ))
+    return try Data(contentsOf: url)
 }
 
 private func solidPNG(size: Int, rgba: (UInt8, UInt8, UInt8, UInt8)) -> Data {
