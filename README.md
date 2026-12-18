@@ -30,6 +30,33 @@ if let bundle = result.appIconBundle {
 }
 ```
 
+### actool replacement
+
+`ACTool` accepts actool's command line (the subset SwiftBuild uses) and
+produces the same outputs: `Assets.car`, the loose app icon PNGs, the partial
+Info.plist, dependency info, and results on stdout in the requested
+`--output-format`.
+
+```swift
+do {
+    let tool = try ACTool(arguments: ["--compile", "out", "--app-icon", "AppIcon", /* ... */ "Assets.xcassets"])
+    let stdout = try await tool.run(workingDirectory: cwd)
+} catch {
+    // error.output is what actool would print, error.exitCode its exit status
+}
+```
+
+The `xactool` executable wraps it:
+
+```sh
+swift run xactool --compile out --platform iphoneos --minimum-deployment-target 17.0 \
+    --app-icon AppIcon --output-partial-info-plist out/partial.plist Assets.xcassets
+```
+
+Asset symbol generation (`--generate-swift-asset-symbols` and related flags) is
+not supported yet: the requested files are written without any symbols, with a
+warning. Set `ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS=NO` to skip it.
+
 ## What it supports
 
 - `.imageset`

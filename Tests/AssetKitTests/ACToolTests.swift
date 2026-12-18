@@ -1,0 +1,226 @@
+import Foundation
+import Testing
+import AssetKit
+
+@Suite("ACTool")
+struct ACToolTests {
+    @Test("--version matches what SwiftBuild decodes")
+    func version() async throws {
+        let output = try await ACTool(arguments: ["--version", "--output-format", "xml1"])
+            .run(workingDirectory: FileManager.default.temporaryDirectory)
+        let plist = try #require(try plist(output))
+        let version = try #require(plist["com.apple.actool.version"] as? [String: String])
+        #expect(version["bundle-version"] == ACTool.bundleVersion)
+        #expect(version["short-bundle-version"] == ACTool.shortBundleVersion)
+    }
+
+    @Test("Human-readable --version")
+    func versionText() async throws {
+        let output = try await ACTool(arguments: ["--version", "--output-format", "human-readable-text"])
+            .run(workingDirectory: FileManager.default.temporaryDirectory)
+        #expect(String(decoding: output, as: UTF8.self) == """
+        /* com.apple.actool.version */
+        bundle-version: \(ACTool.bundleVersion)
+        short-bundle-version: \(ACTool.shortBundleVersion)
+
+        """)
+    }
+
+    @Test("Unknown arguments are reported as actool errors")
+    func unknownArgument() throws {
+        let error = #expect(throws: ACToolError.self) {
+            try ACTool(arguments: ["--bogus-flag"])
+        }
+        #expect(error?.exitCode == 1)
+        let plist = try #require(try error.flatMap { try plist($0.output) })
+        let errors = plist["com.apple.actool.errors"] as? [[String: String]]
+        #expect(errors?.first?["description"]?.contains("--bogus-flag") == true)
+    }
+
+    @Test("--help exits successfully")
+    func help() {
+        let error = #expect(throws: ACToolError.self) {
+            try ACTool(arguments: ["--help"])
+        }
+        #expect(error?.exitCode == 0)
+        #expect(error?.description.contains("USAGE: actool") == true)
+    }
+
+    @Test("Asset tag combinations are empty")
+    func assetTagCombinations() async throws {
+        let output = try await ACTool(arguments: ["--print-asset-tag-combinations", "--output-format", "xml1"])
+            .run(workingDirectory: FileManager.default.temporaryDirectory)
+        let plist = try #require(try plist(output))
+        #expect((plist["com.apple.actool.asset-tag-combinations"] as? [Any])?.isEmpty == true)
+    }
+
+    @Test("Compiles the way SwiftBuild invokes it")
+    func compile() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: ["Accent"], appIcons: ["AppIcon"])
+        try TestCatalog.make(at: root.appendingPathComponent("B.xcassets"), colors: ["Other"])
+
+        // Relative paths, like SwiftBuild's, resolved against the working directory.
+        let tool = try ACTool(arguments: [
+            "--output-format", "human-readable-text",
+            "--notices", "--warnings",
+            "--export-dependency-info", "out/assetcatalog_dependencies_thinned",
+            "--output-partial-info-plist", "out/assetcatalog_generated_info.plist_thinned",
+            "--app-icon", "AppIcon",
+            "--accent-color", "Accent",
+            "--compress-pngs",
+            "--enable-on-demand-resources", "NO",
+            "--development-region", "en",
+            "--target-device", "iphone",
+            "--target-device", "ipad",
+            "--minimum-deployment-target", "17.0",
+            "--platform", "iphoneos",
+            "--compile", "out/thinned",
+            "A.xcassets", "B.xcassets",
+        ])
+        let output = String(decoding: try await tool.run(workingDirectory: root), as: UTF8.self)
+
+        let out = root.appendingPathComponent("out").standardizedFileURL
+        let plistURL = out.appendingPathComponent("assetcatalog_generated_info.plist_thinned")
+        let car = out.appendingPathComponent("thinned/Assets.car")
+        let icon = out.appendingPathComponent("thinned/AppIcon60x60@2x.png")
+        #expect(output == """
+        /* com.apple.actool.compilation-results */
+        \(plistURL.path)
+        \(icon.path)
+        \(car.path)
+
+
+        """)
+
+        let carData = try Data(contentsOf: car)
+        #expect(carData.starts(with: Data("BOMStore".utf8)))
+        // Assets from both catalogs end up in the one CAR.
+        #expect(carData.range(of: Data("Accent".utf8)) != nil)
+        #expect(carData.range(of: Data("Other".utf8)) != nil)
+        #expect(FileManager.default.fileExists(atPath: icon.path))
+
+        let partial = try #require(try plist(Data(contentsOf: plistURL)))
+        #expect(partial["NSAccentColorName"] as? String == "Accent")
+        let icons = partial["CFBundleIcons"] as? [String: Any]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        #expect(primary?["CFBundleIconFiles"] as? [String] == ["AppIcon60x60"])
+
+        let deps = try Data(contentsOf: out.appendingPathComponent("assetcatalog_dependencies_thinned"))
+        #expect(dependencyRecords(deps) == [
+            .init(opcode: 0x00, path: "actool-\(ACTool.bundleVersion)"),
+            .init(opcode: 0x10, path: root.appendingPathComponent("A.xcassets").standardizedFileURL.path),
+            .init(opcode: 0x10, path: root.appendingPathComponent("B.xcassets").standardizedFileURL.path),
+            .init(opcode: 0x40, path: plistURL.path),
+            .init(opcode: 0x40, path: icon.path),
+            .init(opcode: 0x40, path: car.path),
+        ])
+    }
+
+    @Test("Without --app-icon, no icon is compiled")
+    func noAppIcon() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: [], appIcons: ["AppIcon"])
+
+        let output = try await ACTool(arguments: [
+            "--compile", "out", "--output-partial-info-plist", "out/partial.plist", "A.xcassets",
+        ]).run(workingDirectory: root)
+        let plist = try #require(try plist(output))
+        let results = plist["com.apple.actool.compilation-results"] as? [String: [String]]
+        #expect(results?["output-files"]?.map { URL(fileURLWithPath: $0).lastPathComponent } == [
+            "partial.plist", "Assets.car",
+        ])
+        let partial = try #require(try self.plist(Data(contentsOf: root.appendingPathComponent("out/partial.plist"))))
+        #expect(partial.isEmpty)
+    }
+
+    @Test("A missing app icon fails with actool's exit code")
+    func missingAppIcon() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: ["Accent"])
+
+        let tool = try ACTool(arguments: [
+            "--output-format", "human-readable-text",
+            "--compile", "out",
+            "--output-partial-info-plist", "out/partial.plist",
+            "--export-dependency-info", "deps/deps",
+            "--app-icon", "Missing",
+            "A.xcassets",
+        ])
+        let error = await #expect(throws: ACToolError.self) {
+            try await tool.run(workingDirectory: root)
+        }
+        #expect(error?.exitCode == 1)
+        let catalog = root.appendingPathComponent("A.xcassets").standardizedFileURL.path
+        #expect(error?.description == """
+        /* com.apple.actool.errors */
+        \(catalog): error: None of the input catalogs contained a matching app icon set named "Missing".
+
+        """)
+        // SwiftBuild expects the dependency info to exist regardless.
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("deps/deps").path))
+    }
+
+    @Test("Asset symbol generation writes empty files")
+    func assetSymbols() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: ["Accent"])
+
+        let tool = try ACTool(arguments: [
+            "--output-format", "human-readable-text",
+            "--compile", "out",
+            "--bundle-identifier", "com.example.App",
+            "--generate-swift-asset-symbol-extensions", "NO",
+            "--generate-swift-asset-symbols", "sym/GeneratedAssetSymbols.swift",
+            "--generate-objc-asset-symbols", "sym/GeneratedAssetSymbols.h",
+            "--generate-asset-symbol-index", "sym/GeneratedAssetSymbols-Index.plist",
+            "A.xcassets",
+        ])
+        let output = String(decoding: try await tool.run(workingDirectory: root), as: UTF8.self)
+        #expect(output.contains("warning: Asset symbol generation is not supported yet"))
+
+        let sym = root.appendingPathComponent("sym")
+        for name in ["GeneratedAssetSymbols.swift", "GeneratedAssetSymbols.h", "GeneratedAssetSymbols-Index.plist"] {
+            #expect(FileManager.default.fileExists(atPath: sym.appendingPathComponent(name).path))
+        }
+        #expect(try plist(Data(contentsOf: sym.appendingPathComponent("GeneratedAssetSymbols-Index.plist")))?.isEmpty == true)
+        // This invocation doesn't compile the catalog.
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("out").path))
+    }
+
+    @Test("Only iOS platforms are supported")
+    func unsupportedPlatform() async throws {
+        let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])
+        let error = await #expect(throws: ACToolError.self) {
+            try await tool.run(workingDirectory: FileManager.default.temporaryDirectory)
+        }
+        #expect(error?.exitCode == 1)
+    }
+
+    // MARK: - Helpers
+
+    private func plist(_ data: Data) throws -> [String: Any]? {
+        try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+    }
+}
+
+private struct DependencyRecord: Equatable {
+    var opcode: UInt8
+    var path: String
+}
+
+private func dependencyRecords(_ data: Data) -> [DependencyRecord] {
+    var records: [DependencyRecord] = []
+    var bytes = data[...]
+    while let opcode = bytes.first {
+        let rest = bytes.dropFirst()
+        let end = rest.firstIndex(of: 0) ?? rest.endIndex
+        records.append(DependencyRecord(opcode: opcode, path: String(decoding: rest[..<end], as: UTF8.self)))
+        bytes = rest[end...].dropFirst()
+    }
+    return records
+}
