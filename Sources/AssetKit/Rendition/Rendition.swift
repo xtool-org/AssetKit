@@ -51,8 +51,13 @@ struct BitmapBody: Sendable {
 }
 
 struct ColorBody: Sendable {
+    /// Components in the color space's order: (r, g, b, a) for RGB spaces,
+    /// (white, alpha) for gray ones.
     var components: [Double]
     var colorSpaceID: UInt32
+    /// System color name ("systemBlueColor"). The components then hold a
+    /// fallback that CoreUI uses only if it cannot resolve the name.
+    var systemName: String? = nil
 }
 
 /// Source file kept verbatim inside a DWAR envelope rather than rasterised

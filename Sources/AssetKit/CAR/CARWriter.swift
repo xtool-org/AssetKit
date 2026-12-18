@@ -24,9 +24,11 @@ struct CARWriter: Sendable {
         let headerBlockID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
         bom.setVariable("CARHEADER", blockID: headerBlockID)
 
-        let renditionEntries: [BOMTree.Entry] = renditions.map { rendition in
+        let keys = renditions.map(RenditionKey.init(rendition:))
+        let keyFormat = keyFormat(for: keys)
+        let renditionEntries: [BOMTree.Entry] = zip(keys, renditions).map { key, rendition in
             BOMTree.Entry(
-                key: RenditionKey(rendition: rendition).encode(),
+                key: key.encode(format: keyFormat),
                 value: csiData(for: rendition)
             )
         }
@@ -48,20 +50,15 @@ struct CARWriter: Sendable {
         )
         bom.setVariable("APPEARANCEKEYS", blockID: appearanceTreeID)
 
-        let kfmtBlockID = bom.addBlock(KeyFormatBlock.data())
+        let kfmtBlockID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
         bom.setVariable("KEYFORMAT", blockID: kfmtBlockID)
 
         let extendedMetadataBlockID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
         bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataBlockID)
 
-        let bitmapAssets: [(name: String, descriptor: Data)] =
-            layout.assets.compactMap { asset in
-                guard let descriptor = BitmapKeys.descriptor(
-                    forAsset: asset.name,
-                    renditions: asset.renditions
-                ) else { return nil }
-                return (asset.name, descriptor)
-            }
+        let bitmapAssets: [(name: String, descriptor: Data)] = layout.assets.map { asset in
+            (asset.name, BitmapKeys.descriptor(renditions: asset.renditions, attributes: keyFormat))
+        }
         if !bitmapAssets.isEmpty {
             let bitmapKeysTreeID = BOMTree.insertInlineKey(
                 into: &bom,

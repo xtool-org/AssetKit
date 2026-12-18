@@ -18,4 +18,12 @@ struct BitmapKeysTests {
         #expect(masks[.scale] == 0b1010)
         #expect(masks[.idiom] == 0b101)
     }
+
+    @Test("A color's descriptor matches actool 27.3 in a catalog of images and colors")
+    func colorDescriptor() {
+        let key = RenditionKey(scale: 1, identifier: 7, element: 85, part: 217)
+        let data = BitmapKeys.descriptor(keys: [key], attributes: keyFormat(for: [key]))
+        #expect(data.map { String(format: "%02x", $0) }.joined() ==
+            "01000000000000002400000008000000ffffffff01000000020000000100000001000000ffffffffffffffffffffffff")
+    }
 }

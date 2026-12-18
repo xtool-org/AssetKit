@@ -1,11 +1,12 @@
 import Foundation
 
-/// Packed rendition key matching `v1KeyFormat` (CoreUI 970, 10 attributes).
+/// Rendition key with a value for every attribute of `v1KeyFormat`.
 ///
 /// Encoded as a sequence of little-endian `UInt16` tokens, one per attribute,
-/// in the order declared by `KEYFORMAT`. The pair `(attributeID, attributeValue)`
-/// is implicit: the position in the tuple selects which attribute the token
-/// belongs to. Total size is 20 bytes (10 u16 tokens).
+/// in the order declared by the catalog's `KEYFORMAT` (see `keyFormat(for:)`).
+/// The pair `(attributeID, attributeValue)` is implicit: the position in the
+/// tuple selects which attribute the token belongs to. That is 16 to 20 bytes
+/// (8 to 10 u16 tokens).
 struct RenditionKey: Hashable, Sendable {
     var appearance: UInt16
     var localization: UInt16
@@ -124,21 +125,16 @@ struct RenditionKey: Hashable, Sendable {
         }
     }
 
-    func encode() -> Data {
+    /// Packs one token per attribute of `format`, the catalog's KEYFORMAT.
+    func encode(format: [AttributeID] = v1KeyFormat) -> Data {
         var w = ByteWriter()
-        w.writeLE(appearance)
-        w.writeLE(localization)
-        w.writeLE(scale)
-        w.writeLE(idiom)
-        w.writeLE(subtype)
-        w.writeLE(dimension2)
-        w.writeLE(displayGamut)
-        w.writeLE(identifier)
-        w.writeLE(element)
-        w.writeLE(part)
+        for attribute in format {
+            w.writeLE(value(for: attribute))
+        }
         return w.data
     }
 
+    /// Decodes a key packed in `v1KeyFormat` order.
     static func decode(_ data: Data) -> RenditionKey? {
         guard data.count == 20 else { return nil }
         func u16(_ offset: Int) -> UInt16 {

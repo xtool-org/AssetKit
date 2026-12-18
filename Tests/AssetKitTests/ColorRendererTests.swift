@@ -97,7 +97,7 @@ struct ColorRendererTests {
         #expect(body.components == [1, 0, 128.0 / 255, 1])
     }
 
-    @Test("Reads gray as white and alpha, decimals as is and integers over 255")
+    @Test("Reads gray as white and alpha, decimals as Float32 and integers over 255")
     func parsesGrayAndIntegers() throws {
         func body(_ colorSpace: String, _ components: String) throws -> ColorBody {
             let json = """
@@ -117,7 +117,37 @@ struct ColorRendererTests {
         }
         let gray = try body("gray-gamma-22", #""white": "0.500", "alpha": "1.000""#)
         #expect(gray.components == [0.5, 1])
+        // actool 27.3 reads "1" as 1/255 and rounds decimals to Float32.
         let extended = try body("extended-srgb", #""red": "1", "green": "255", "blue": "1.2", "alpha": "1""#)
-        #expect(extended.components == [1.0 / 255, 1, 1.2, 1.0 / 255])
+        let expected: [Double] = [1.0 / 255, 1, Double(Float(1.2)), 1.0 / 255]
+        #expect(extended.components == expected)
+    }
+
+    @Test("A system color reference keeps its name, after a gray fallback")
+    func systemColor() throws {
+        let json = """
+        {
+          "info": { "version": 1, "author": "xcode" },
+          "colors": [
+            { "idiom": "universal", "color": { "platform": "ios", "reference": "systemBlueColor" } },
+            {
+              "idiom": "universal",
+              "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+              "color": { "platform": "ios", "reference": "systemBlueColor" }
+            }
+          ]
+        }
+        """
+        let contents = try JSONDecoder().decode(ColorSetContents.self, from: Data(json.utf8))
+        let set = LoadedColorSet(name: "Sys", directory: URL(fileURLWithPath: "/"), contents: contents)
+        let bodies = try ColorRenderer.renditions(for: set).map { rendition -> ColorBody in
+            guard case .color(let body) = rendition.body else {
+                throw XCAssetCompilerError.invalidColorComponent("expected color body")
+            }
+            return body
+        }
+        #expect(bodies.map(\.systemName) == ["systemBlueColor", "systemBlueColor"])
+        #expect(bodies.map(\.colorSpaceID) == [0x102, 0x102])
+        #expect(bodies.map(\.components) == [[0, 1], [1, 1]])
     }
 }

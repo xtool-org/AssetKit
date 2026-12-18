@@ -179,12 +179,16 @@ struct ColorSetContents: Codable, Sendable {
     }
 
     struct Color: Codable, Sendable {
-        var colorSpace: String
-        var components: Components
+        /// Absent when the entry references a system color instead.
+        var colorSpace: String?
+        var components: Components?
+        /// A system color name such as "systemBlueColor" (Xcode: Content >
+        /// System color).
+        var reference: String?
 
         enum CodingKeys: String, CodingKey {
             case colorSpace = "color-space"
-            case components
+            case components, reference
         }
 
         static let colorSpaceIDs: [String: UInt32] = [
@@ -197,8 +201,8 @@ struct ColorSetContents: Codable, Sendable {
         ]
 
         func colorSpaceID() throws -> UInt32 {
-            guard let id = Self.colorSpaceIDs[colorSpace] else {
-                throw XCAssetCompilerError.unsupportedColorSpace(colorSpace)
+            guard let colorSpace, let id = Self.colorSpaceIDs[colorSpace] else {
+                throw XCAssetCompilerError.unsupportedColorSpace(colorSpace ?? "missing")
             }
             return id
         }
@@ -213,13 +217,16 @@ struct ColorSetContents: Codable, Sendable {
                     return Double(n) / 255
                 }
                 if s.contains(".") {
-                    guard let n = Double(s) else { throw XCAssetCompilerError.invalidColorComponent(s) }
-                    return n
+                    // actool reads decimal components as Float32 (0.2 is
+                    // stored as 0x3FC99999A0000000); 0-255 and hex forms
+                    // keep full precision.
+                    guard let n = Float(s) else { throw XCAssetCompilerError.invalidColorComponent(s) }
+                    return Double(n)
                 }
                 guard let n = Int(s) else { throw XCAssetCompilerError.invalidColorComponent(s) }
                 return Double(n) / 255
             }
-            let c = components
+            guard let c = components else { throw XCAssetCompilerError.invalidColorComponent("missing components") }
             if ["gray-gamma-22", "extended-gray"].contains(colorSpace) {
                 return [try parse(c.white, "white"), try parse(c.alpha, "alpha")]
             }

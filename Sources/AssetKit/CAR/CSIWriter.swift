@@ -112,32 +112,45 @@ enum CSIWriter {
         return header + tvl + envelope
     }
 
+    /// Named color, laid out like actool's: header scale, pixel format and
+    /// color space all zero, a TVL of 1004 (zeros) and 1006 (1), then a COLR
+    /// record.
     static func color(name: String, body: ColorBody) -> Data {
+        let tvl = CSITVL.encode([.colorSlice, .bitmapFlag])
         let payload = colorBody(body: body)
         let header = CSIHeader.encode(
             renditionFlags: 0,
             width: 0,
             height: 0,
-            scaleFactor: 100,
+            scaleFactor: 0,
             pixelFormat: 0,
             colorSpace: 0,
             layout: .namedColor,
             name: name,
-            tvlLength: 0,
+            tvlLength: UInt32(tvl.count),
             bitmapCount: 1,
             renditionLength: UInt32(payload.count)
         )
-        return header + payload
+        return header + tvl + payload
     }
 
+    /// 'COLR' (file bytes RLOC), version 1, color space ID, component count,
+    /// then the components as Float64. A system color follows that with a
+    /// second record holding its name (length, then UTF-8).
     private static func colorBody(body: ColorBody) -> Data {
         var w = ByteWriter()
         w.writeFourCC("RLOC")
-        w.writeLE(UInt32(0))                    // version
+        w.writeLE(UInt32(1))                    // version
         w.writeLE(body.colorSpaceID)
         w.writeLE(UInt32(body.components.count))
         for component in body.components {
             w.writeLE(component.bitPattern)
+        }
+        if let name = body.systemName {
+            w.writeFourCC("RLOC")
+            w.writeLE(UInt32(1))
+            w.writeLE(UInt32(name.utf8.count))
+            w.write(Array(name.utf8))
         }
         return w.data
     }

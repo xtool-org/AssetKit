@@ -45,7 +45,10 @@ DBG.RE 2026 lists `appearance=6`, `scale=11`, `identifier=15`. CoreUI 970 emits 
 .idiom         = 15
 .subtype       = 16
 .identifier    = 17
+.displayGamut  = 24
 ```
+
+KEYFORMAT lists them in the order appearance, localization, scale, idiom, subtype, dimension2, displayGamut, identifier, element, part, but only the attributes the catalog uses: actool 27.3 leaves out `dimension2` unless the catalog has app icons and `displayGamut` unless it has display-P3 variants, so a catalog of images and colors gets eight. Rendition keys and BITMAPKEYS descriptors follow the catalog's KEYFORMAT.
 
 Implementation: [Sources/AssetKit/CAR/KeyFormat.swift](../Sources/AssetKit/CAR/KeyFormat.swift).
 
@@ -119,7 +122,27 @@ The descriptor starts with `(1, 0, byteCount, attributeCount)`, followed by one 
 
 The `renditionFlags` field in the CSI header differs by rendition kind, with bit 4 set for `.image` renditions, bit 2 set for vector renditions, and both cleared for `.appIcon`.
 
+actool writes a descriptor for every asset, named colors included.
+
 Implementation: [Sources/AssetKit/CAR/BitmapKeys.swift](../Sources/AssetKit/CAR/BitmapKeys.swift).
+
+### Named colors
+
+Checked against actool 27.3. A color rendition is keyed at `element=85`, `part=217`, `scale=1`, and its FACETKEYS entry carries the same element and part. The CSI header has layout 1009 and zero scale, pixel format and color space, followed by a 28-byte TVL (1004 with 8 zero bytes, then 1006 with value 1) and a `COLR` record:
+
+| Field | Value |
+|---|---|
+| magic | `COLR`, stored as `R`, `L`, `O`, `C` |
+| version | 1 |
+| color space | 1 srgb, 2 gray-gamma-22, 3 display-p3, 4 extended-srgb, 5 extended-linear-srgb, 6 extended-gray |
+| component count | 4 for RGB spaces, 2 for gray |
+| components | `Float64` each |
+
+Components written as decimals (`"0.200"`) are read as `Float32` and stored widened (`0x3FC99999A0000000`); 0-255 integers (`"128"`, and also `"1"`, which is 1/255) and hex (`"0x80"`) keep full precision. A system color (`"reference": "systemBlueColor"`) is a record with `0x100` added to the color space and a fallback color, followed by a second `COLR` record holding the name (length, then UTF-8). actool 27.3 writes the system color's real sRGB value as the fallback; this writer writes gray (black, or white for dark variants), since CoreUI resolves the name.
+
+Appearance IDs: 0 any, 1 dark, 2 high contrast, 3 high contrast dark, 4 light, 5 high contrast light. A `display-gamut` of `display-P3` sets `displayGamut=1` in the key.
+
+Implementation: [Sources/AssetKit/CAR/CSIWriter.swift](../Sources/AssetKit/CAR/CSIWriter.swift).
 
 ### 7. BOM tree leaves must be padded to the declared `blockSize`
 
@@ -237,7 +260,7 @@ Observed in a catalog compiled by Xcode 26.5 from a multi-size `.appiconset` (iP
 - The `dimension2` slot is the icon index: 1, 2, 3, 4, 5, 6 for 20, 29, 40, 60, 76, 83.5 pt, and 8 for the store icon (`idiom=6`, `ios-marketing`). This writer follows that mapping, so icons of the same idiom and scale no longer collide on one key.
 - Additional `part=218` records named `AppIcon` with no pixel data (one per scale / idiom / subtype). This writer does not emit them.
 - The loose PNGs next to `Assets.car` are only `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`, with `CFBundleIconFiles` limited to those names plus `CFBundleIconName`. This writer emits every size, without the `~ipad` suffix.
-- That catalog's `KEYFORMAT` has ten tokens (attribute 8 sits between `dimension2` and `identifier`), against nine here.
+- That catalog's `KEYFORMAT` has ten tokens (attribute 8 sits between `dimension2` and `identifier`). This writer lists only the attributes the catalog uses (see section 1).
 
 Single-size icons (`{"platform": "ios", "size": "1024x1024"}`) are handled by generating the same per-size set from the master (area-averaged downscale), then going through the multi-size path. Whether actool emits the same renditions for a single-size source (it probably does, for the sizes the deployment target needs) has not been checked against actool output. Dark and tinted entries are skipped.
 
