@@ -9,6 +9,7 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case unsupportedColorSpace(String)
     case unsupportedGamut(String)
     case multipleAppIconSets([String])
+    case appIconNotFound(String)
     case appIconSetInNamespace(String)
     case appIconSizeMissing(asset: String, size: String)
     case appIconSourceSizeMismatch(asset: String, filename: String, expected: String, actual: String)
@@ -42,6 +43,8 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "The app icon set '\(name)' must be a top level object in the asset catalog"
         case .multipleAppIconSets(let names):
             return "Catalog has more than one .appiconset: \(names.joined(separator: ", "))"
+        case .appIconNotFound(let name):
+            return "None of the input catalogs contained a matching app icon set named \"\(name)\"."
         case .appIconSizeMissing(let asset, let size):
             return "AppIcon '\(asset)' declares size \(size) but no source file matched"
         case .appIconSourceSizeMismatch(let asset, let filename, let expected, let actual):
