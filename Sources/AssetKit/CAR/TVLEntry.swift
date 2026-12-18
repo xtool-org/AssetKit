@@ -26,6 +26,9 @@ enum TVLEntry {
     /// Type 1004 (8-byte value): slice/scale pair. Reference is `(0, 1.0f)`.
     case sliceScale
 
+    /// Type 1004 (8-byte value) as named colors carry it: all zero.
+    case colorSlice
+
     /// Type 1006 (4-byte value): always 1 in the reference. Likely a
     /// bitmap-count / has-mipmap-stages flag.
     case bitmapFlag
@@ -60,6 +63,10 @@ enum TVLEntry {
             w.writeLE(UInt32(8))
             w.writeLE(UInt32(0))
             w.writeLE(UInt32(Float(1).bitPattern))
+        case .colorSlice:
+            w.writeLE(UInt32(1004))
+            w.writeLE(UInt32(8))
+            w.writeLE(UInt64(0))
         case .bitmapFlag:
             w.writeLE(UInt32(1006))
             w.writeLE(UInt32(4))

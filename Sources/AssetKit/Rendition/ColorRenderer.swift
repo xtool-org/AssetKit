@@ -4,25 +4,23 @@ enum ColorRenderer {
     static func renditions(for set: LoadedColorSet) throws -> [Rendition] {
         var out: [Rendition] = []
         for entry in set.contents.colors {
-            let (r, g, b, a) = try entry.color.components.asDoubles()
-            let gamut: Gamut = {
-                if let declared = entry.displayGamut { return declared }
-                switch entry.color.colorSpace {
-                case "display-p3": return .displayP3
-                default: return .sRGB
-                }
-            }()
-            let appearance = entry.appearances?.first { $0.darkLuminosity }
+            let appearance = Appearance.keyValue(entry.appearances)
+            let body: ColorBody
+            if let systemName = entry.color.reference {
+                // A system color is stored by name, after a fallback color.
+                // The fallback is gray: black, or white for dark variants.
+                let white: Double = appearance == 1 || appearance == 3 ? 1 : 0
+                body = ColorBody(components: [white, 1], colorSpaceID: 0x102, systemName: systemName)
+            } else {
+                body = ColorBody(components: try entry.color.values(), colorSpaceID: try entry.color.colorSpaceID())
+            }
             out.append(Rendition(
                 name: set.name,
                 idiom: entry.idiom,
                 scale: nil,
                 appearance: appearance,
-                gamut: gamut,
-                body: .color(ColorBody(
-                    red: r, green: g, blue: b, alpha: a,
-                    colorSpaceID: gamut.colorSpaceID
-                ))
+                gamut: entry.displayGamut,
+                body: .color(body)
             ))
         }
         return out

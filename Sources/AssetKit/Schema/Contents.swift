@@ -70,11 +70,19 @@ struct Appearance: Codable, Sendable, Hashable {
     var appearance: String
     var value: String
 
-    var darkLuminosity: Bool {
-        appearance == "luminosity" && value == "dark"
+    static func keyValue(_ appearances: [Appearance]?) -> UInt16 {
+        let appearances = appearances ?? []
+        let luminosity = appearances.first { $0.appearance == "luminosity" }?.value
+        let highContrast = appearances.contains { $0.appearance == "contrast" && $0.value == "high" }
+        switch (luminosity, highContrast) {
+        case ("dark", false): return 1
+        case ("dark", true): return 3
+        case ("light", false): return 4
+        case ("light", true): return 5
+        case (_, true): return 2
+        case (_, false): return 0
+        }
     }
-
-    static let dark = Appearance(appearance: "luminosity", value: "dark")
 }
 
 struct CatalogContents: Codable, Sendable {
@@ -83,6 +91,17 @@ struct CatalogContents: Codable, Sendable {
         var author: String
     }
     var info: Info
+}
+
+struct FolderContents: Codable, Sendable {
+    struct Properties: Codable, Sendable {
+        var providesNamespace: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case providesNamespace = "provides-namespace"
+        }
+    }
+    var properties: Properties?
 }
 
 struct ImageSetContents: Codable, Sendable {
@@ -160,36 +179,66 @@ struct ColorSetContents: Codable, Sendable {
     }
 
     struct Color: Codable, Sendable {
-        var colorSpace: String
-        var components: Components
+        /// Absent when the entry references a system color instead.
+        var colorSpace: String?
+        var components: Components?
+        /// A system color name such as "systemBlueColor" (Xcode: Content >
+        /// System color).
+        var reference: String?
 
         enum CodingKeys: String, CodingKey {
             case colorSpace = "color-space"
-            case components
+            case components, reference
+        }
+
+        static let colorSpaceIDs: [String: UInt32] = [
+            "srgb": 1,
+            "gray-gamma-22": 2,
+            "display-p3": 3,
+            "extended-srgb": 4,
+            "extended-linear-srgb": 5,
+            "extended-gray": 6,
+        ]
+
+        func colorSpaceID() throws -> UInt32 {
+            guard let colorSpace, let id = Self.colorSpaceIDs[colorSpace] else {
+                throw XCAssetCompilerError.unsupportedColorSpace(colorSpace ?? "missing")
+            }
+            return id
+        }
+
+        func values() throws -> [Double] {
+            func parse(_ s: String?, _ name: String) throws -> Double {
+                guard let s else { throw XCAssetCompilerError.invalidColorComponent("missing \(name)") }
+                if s.hasPrefix("0x") || s.hasPrefix("0X") {
+                    guard let n = UInt8(s.dropFirst(2), radix: 16) else {
+                        throw XCAssetCompilerError.invalidColorComponent(s)
+                    }
+                    return Double(n) / 255
+                }
+                if s.contains(".") {
+                    // actool reads decimal components as Float32 (0.2 is
+                    // stored as 0x3FC99999A0000000); 0-255 and hex forms
+                    // keep full precision.
+                    guard let n = Float(s) else { throw XCAssetCompilerError.invalidColorComponent(s) }
+                    return Double(n)
+                }
+                guard let n = Int(s) else { throw XCAssetCompilerError.invalidColorComponent(s) }
+                return Double(n) / 255
+            }
+            guard let c = components else { throw XCAssetCompilerError.invalidColorComponent("missing components") }
+            if ["gray-gamma-22", "extended-gray"].contains(colorSpace) {
+                return [try parse(c.white, "white"), try parse(c.alpha, "alpha")]
+            }
+            return [try parse(c.red, "red"), try parse(c.green, "green"), try parse(c.blue, "blue"), try parse(c.alpha, "alpha")]
         }
 
         struct Components: Codable, Sendable {
-            var red: String
-            var green: String
-            var blue: String
-            var alpha: String
-
-            func asDoubles() throws -> (r: Double, g: Double, b: Double, a: Double) {
-                func parse(_ s: String) throws -> Double {
-                    if s.hasPrefix("0x") || s.hasPrefix("0X") {
-                        let hex = String(s.dropFirst(2))
-                        guard let n = UInt8(hex, radix: 16) else {
-                            throw XCAssetCompilerError.invalidColorComponent(s)
-                        }
-                        return Double(n) / 255
-                    }
-                    guard let n = Double(s) else {
-                        throw XCAssetCompilerError.invalidColorComponent(s)
-                    }
-                    return n > 1 ? n / 255 : n
-                }
-                return (try parse(red), try parse(green), try parse(blue), try parse(alpha))
-            }
+            var red: String?
+            var green: String?
+            var blue: String?
+            var white: String?
+            var alpha: String?
         }
     }
 

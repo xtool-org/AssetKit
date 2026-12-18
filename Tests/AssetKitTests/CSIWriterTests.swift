@@ -50,14 +50,44 @@ struct CSIWriterTests {
         #expect(data.count >= 184)
     }
 
-    @Test("Color CSI body starts with COLR magic and four IEEE-754 doubles")
+    @Test("Color CSI matches actool 27.3: zero scale, 1004 + 1006 TVL, version 1 COLR record")
     func colorBody() {
-        let body = ColorBody(red: 1, green: 0, blue: 0.5, alpha: 1, colorSpaceID: 0)
-        let data = CSIWriter.color(name: "Accent", body: body)
-        // CSI header is 184 bytes; body starts at offset 184
-        #expect(data.count >= 184 + 4 + 4 + 4 + 4 + 8 * 4)
-        let payloadStart = 184
-        let magic = data.subdata(in: payloadStart..<(payloadStart + 4))
-        #expect(Array(magic) == Array("COLR".utf8))
+        // gray-gamma-22, white 0.5, alpha 1, as actool 27.3 writes it
+        let data = CSIWriter.color(name: "Gray", body: ColorBody(components: [0.5, 1], colorSpaceID: 2))
+        #expect(u32(data, 0x14) == 0)           // scaleFactor
+        #expect(u32(data, 0x1C) == 0)           // colorSpace
+        #expect(u32(data, 0xA8) == 28)          // TVL length
+        #expect(hex(data.dropFirst(184)) ==
+            "ec030000080000000000000000000000ee0300000400000001000000"
+            + "524c4f43010000000200000002000000000000000000e03f000000000000f03f")
+    }
+
+    @Test("A system color's COLR record is followed by one holding its name")
+    func systemColorBody() {
+        let body = ColorBody(components: [0, 1], colorSpaceID: 0x102, systemName: "systemBlueColor")
+        let data = CSIWriter.color(name: "Sys", body: body)
+        #expect(hex(data.dropFirst(184 + 28)) ==
+            "524c4f43010000000201000002000000" + "0000000000000000000000000000f03f"
+            + "524c4f43010000000f00000073797374656d426c7565436f6c6f72")
+    }
+
+    private func u32(_ data: Data, _ offset: Int) -> UInt32 {
+        UInt32(littleEndian: data.subdata(in: offset..<offset + 4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+    }
+
+    private func hex(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test("MLEC flags mark a bitmap opaque only when every pixel's alpha is 255")
+    func mlecOpacity() {
+        func flags(_ alphas: [UInt8]) -> UInt32 {
+            let pixels: [UInt8] = alphas.flatMap { alpha -> [UInt8] in [0, 0, 0, alpha] }
+            let data = MLECBody.encode(width: UInt32(alphas.count), height: 1, pixelsBGRA: pixels)
+            return UInt32(littleEndian: data.subdata(in: 4..<8).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
+        }
+        #expect(flags([255, 255]) == 3)
+        #expect(flags([255, 128]) == 1)
+        #expect(flags([0, 0]) == 1)
     }
 }

@@ -10,7 +10,7 @@ struct Rendition: Sendable {
     var name: String
     var idiom: Idiom
     var scale: Scale?
-    var appearance: Appearance?
+    var appearance: UInt16
     var gamut: Gamut?
     var body: Body
 }
@@ -51,11 +51,13 @@ struct BitmapBody: Sendable {
 }
 
 struct ColorBody: Sendable {
-    var red: Double
-    var green: Double
-    var blue: Double
-    var alpha: Double
-    var colorSpaceID: UInt8
+    /// Components in the color space's order: (r, g, b, a) for RGB spaces,
+    /// (white, alpha) for gray ones.
+    var components: [Double]
+    var colorSpaceID: UInt32
+    /// System color name ("systemBlueColor"). The components then hold a
+    /// fallback that CoreUI uses only if it cannot resolve the name.
+    var systemName: String? = nil
 }
 
 /// Source file kept verbatim inside a DWAR envelope rather than rasterised

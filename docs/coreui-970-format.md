@@ -45,7 +45,10 @@ DBG.RE 2026 lists `appearance=6`, `scale=11`, `identifier=15`. CoreUI 970 emits 
 .idiom         = 15
 .subtype       = 16
 .identifier    = 17
+.displayGamut  = 24
 ```
+
+KEYFORMAT lists them in the order appearance, localization, scale, idiom, subtype, dimension2, displayGamut, identifier, element, part, but only the attributes the catalog uses: actool 27.3 leaves out `dimension2` unless the catalog has app icons and `displayGamut` unless it has display-P3 variants, so a catalog of images and colors gets eight. Rendition keys and BITMAPKEYS descriptors follow the catalog's KEYFORMAT.
 
 Implementation: [Sources/AssetKit/CAR/KeyFormat.swift](../Sources/AssetKit/CAR/KeyFormat.swift).
 
@@ -58,10 +61,11 @@ CoreUI mixes endianness for its magic words. The following are little-endian mul
 - `CTAR` → on disk: `R`, `A`, `T`, `C`
 - `CTSI` → on disk: `I`, `S`, `T`, `C`
 - `kfmt` → on disk: `t`, `m`, `f`, `k`
+- `COLR`, stored as `R`, `L`, `O`, `C` on disk
 
 These are written in character order (no reversal):
 
-- `MLEC`, `KCBC`, `COLR`, `META`
+- `MLEC`, `KCBC`, `META`
 
 There's no obvious pattern in the source code for which is which; it must be matched against actool's output per block. Mixing this up produces files that look superficially correct in a hex viewer but fail at runtime.
 
@@ -88,6 +92,8 @@ The APPEARANCEKEYS tree maps appearance name strings to the numeric IDs that app
 - iOS: `UIAppearanceAny` (0), `UIAppearanceDark` (1)
 - macOS: `NSAppearanceNameAqua` (0), `NSAppearanceNameDarkAqua` (1)
 
+For iOS, actool 27.1 also writes `UIAppearanceHighContrastAny` (2), `UIAppearanceHighContrastDark` (3), `UIAppearanceLight` (4) and `UIAppearanceHighContrastLight` (5) for high-contrast and light variants, each only when a rendition uses it.
+
 Registering only the macOS names produces a catalog where `UIImage(named:)` returns nil at runtime for every asset, even though `assetutil --info` parses cleanly. SpringBoard's appicon path doesn't depend on APPEARANCEKEYS (it falls back to loose PNGs we emit alongside `Assets.car`, see §"SpringBoard fallback" below), which masks the bug for icon-only catalogs.
 
 The `UIAppearanceAny` row (id=0) is always emitted, because every rendition key packs `appearance=0` as the default-variant marker — even in catalogs with no explicit appearance entries. The `UIAppearanceDark` row (id=1) is emitted only when at least one rendition in the catalog declares the dark variant (matches actool's reference: dark-free catalogs omit the row entirely). Each appearance ID is encoded as a single `u16 LE`.
@@ -110,22 +116,33 @@ Structure:
 
 - Tree is `isPathInternal = true` and uses a `blockSize` of 1024.
 - Each leaf entry's "key" slot is an inline `u32` `NameIdentifier` (not a block pointer like other trees).
-- Each value is a 52-byte descriptor.
+- Each value is a descriptor of `4 * (n + 1)` bytes for `n` KEYFORMAT attributes.
 
-The 52-byte descriptor layout was derived by diffing `actool`'s outputs for `.appiconset` vs `.imageset` (bitmap source) vs `.imageset` (vector source) renditions. The first 7 `u32`s are header-like; the only one that varies across kinds is slot 6 (an asset-kind marker: `0x04` for PNG / JPG, `0x0e` for SVG vector sources and for appicons). The remaining 6 fields vary by asset kind:
+The descriptor starts with `(1, 0, byteCount, attributeCount)`, followed by one `u32` per KEYFORMAT attribute in KEYFORMAT order. Appearance, identifier, element and part are `0xFFFFFFFF`. Every other attribute is a mask with bit `1 << value` set for each value the asset's renditions use, so actool 27.1 writes a scale mask of `0x2` for a 1x-only image, `0x4` for a 2x-only image and `0xE` for 1x/2x/3x. A mask that leaves out a scale the asset has makes CoreUI skip that scale's renditions.
 
-| Field | AppIcon | Image (PNG / JPG) | Vector (SVG) |
-|---|---|---|---|
-| `u32` slot 6 (asset-kind marker) | `0x0e` | `0x04` | `0x0e` |
-| `u32` slot 8 | (idiom×subtype count) | (idiom×subtype count) | (idiom×subtype count) |
-| `(u16, u16)` slot 9 | `(1, 1)` | `(1, 0)` | `(1, 0)` |
-| `u32` slot 10 | `7` | `1` | `1` |
+The `renditionFlags` field in the CSI header differs by rendition kind, with bit 4 set for `.image` renditions, bit 2 set for vector renditions, and both cleared for `.appIcon`.
 
-Followed by three trailing `0xFFFFFFFF` sentinels. Total: 52 bytes. The Vector template matches the Image template after slot 6 — the marker is the only thing CoreUI uses to route the lookup differently for SVG sources.
-
-The `renditionFlags` field in the CSI header differs correspondingly — bit 4 set for `.image` renditions, bit 2 set for vector renditions, both cleared for `.appIcon`.
+actool writes a descriptor for every asset, named colors included.
 
 Implementation: [Sources/AssetKit/CAR/BitmapKeys.swift](../Sources/AssetKit/CAR/BitmapKeys.swift).
+
+### Named colors
+
+Checked against actool 27.3. A color rendition is keyed at `element=85`, `part=217`, `scale=1`, and its FACETKEYS entry carries the same element and part. The CSI header has layout 1009 and zero scale, pixel format and color space, followed by a 28-byte TVL (1004 with 8 zero bytes, then 1006 with value 1) and a `COLR` record:
+
+| Field | Value |
+|---|---|
+| magic | `COLR`, stored as `R`, `L`, `O`, `C` |
+| version | 1 |
+| color space | 1 srgb, 2 gray-gamma-22, 3 display-p3, 4 extended-srgb, 5 extended-linear-srgb, 6 extended-gray |
+| component count | 4 for RGB spaces, 2 for gray |
+| components | `Float64` each |
+
+Components written as decimals (`"0.200"`) are read as `Float32` and stored widened (`0x3FC99999A0000000`); 0-255 integers (`"128"`, and also `"1"`, which is 1/255) and hex (`"0x80"`) keep full precision. A system color (`"reference": "systemBlueColor"`) is a record with `0x100` added to the color space and a fallback color, followed by a second `COLR` record holding the name (length, then UTF-8). actool 27.3 writes the system color's real sRGB value as the fallback; this writer writes gray (black, or white for dark variants), since CoreUI resolves the name.
+
+Appearance IDs: 0 any, 1 dark, 2 high contrast, 3 high contrast dark, 4 light, 5 high contrast light. A `display-gamut` of `display-P3` sets `displayGamut=1` in the key.
+
+Implementation: [Sources/AssetKit/CAR/CSIWriter.swift](../Sources/AssetKit/CAR/CSIWriter.swift).
 
 ### 7. BOM tree leaves must be padded to the declared `blockSize`
 
@@ -213,11 +230,8 @@ The TVL section is shaped like the bitmap TVL but with type `1007` (bytes-per-ro
 JPG renditions sit in the generic-image category at every layer above the CSI body, exactly like PNG. SVG vector renditions diverge in two places because CoreUI keys the vector-source slot separately from the bitmap-source slot.
 
 - **FACETKEYS**: `(element=85, part=181)` for all three source formats. The asset-level entry is opaque to source format; one FACETKEYS row per asset name regardless of whether the underlying renditions are PNG, JPG, or SVG.
-- **BITMAPKEYS**:
-  - PNG, JPG → `.image` 52-byte descriptor template (slot 6 asset-kind marker = `0x04`).
-  - SVG → separate `.vector` template (same shape as `.image` after slot 6; marker = `0x0e`).
-  See §6 above for the full descriptor layout.
-- **RENDITIONS tree key** (per-rendition, 18-byte packed-attribute tuple):
+- **BITMAPKEYS** descriptors are computed from each asset's renditions the same way for all three source formats (see section 6 above).
+- **RENDITIONS tree key** (per-rendition, 20-byte packed-attribute tuple):
   - PNG, JPG → `(element=85, part=181)`.
   - SVG vector → `(element=85, part=42, scale=1)`. The reference packs every SVG vector rendition into the `scale=1` slot of CoreUI's lookup tree regardless of any `@Nx` in the source filename; encoding `scale=0` here orphans the rendition from CoreUI's scale-keyed lookups even though `assetutil --info` still parses the file cleanly.
   - For all source formats, the `appearance` slot still carries dark-mode variants.
@@ -246,7 +260,7 @@ Observed in a catalog compiled by Xcode 26.5 from a multi-size `.appiconset` (iP
 - The `dimension2` slot is the icon index: 1, 2, 3, 4, 5, 6 for 20, 29, 40, 60, 76, 83.5 pt, and 8 for the store icon (`idiom=6`, `ios-marketing`). This writer follows that mapping, so icons of the same idiom and scale no longer collide on one key.
 - Additional `part=218` records named `AppIcon` with no pixel data (one per scale / idiom / subtype). This writer does not emit them.
 - The loose PNGs next to `Assets.car` are only `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`, with `CFBundleIconFiles` limited to those names plus `CFBundleIconName`. This writer emits every size, without the `~ipad` suffix.
-- That catalog's `KEYFORMAT` has ten tokens (attribute 8 sits between `dimension2` and `identifier`), against nine here.
+- That catalog's `KEYFORMAT` has ten tokens (attribute 8 sits between `dimension2` and `identifier`). This writer lists only the attributes the catalog uses (see section 1).
 
 Single-size icons (`{"platform": "ios", "size": "1024x1024"}`) are handled by generating the same per-size set from the master (area-averaged downscale), then going through the multi-size path. Whether actool emits the same renditions for a single-size source (it probably does, for the sizes the deployment target needs) has not been checked against actool output. Dark and tinted entries are skipped.
 

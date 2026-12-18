@@ -15,6 +15,7 @@ enum AttributeID: UInt32 {
     case idiom = 15
     case subtype = 16
     case identifier = 17
+    case displayGamut = 24
 }
 
 /// Attribute order CoreUI 970 emits in `KEYFORMAT` (and which the rendition key
@@ -28,10 +29,26 @@ let v1KeyFormat: [AttributeID] = [
     .idiom,
     .subtype,
     .dimension2,
+    .displayGamut,
     .identifier,
     .element,
     .part,
 ]
+
+/// The catalog's KEYFORMAT: `v1KeyFormat` without `dimension2` and
+/// `displayGamut` when no rendition uses them, as actool writes it (actool
+/// 27.3: a catalog of images and colors gets 8 attributes, one with app icons
+/// adds `dimension2`, one with display-P3 variants adds `displayGamut`).
+func keyFormat(for keys: [RenditionKey]) -> [AttributeID] {
+    v1KeyFormat.filter { attribute in
+        switch attribute {
+        case .dimension2, .displayGamut:
+            return keys.contains { $0.value(for: attribute) != 0 }
+        default:
+            return true
+        }
+    }
+}
 
 /// `kfmt` block payload.
 enum KeyFormatBlock {
