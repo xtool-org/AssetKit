@@ -4,7 +4,7 @@ struct LoadedCatalog: Sendable {
     var url: URL
     var imageSets: [LoadedImageSet]
     var colorSets: [LoadedColorSet]
-    var appIcon: LoadedAppIcon?
+    var appIcons: [LoadedAppIcon]
 }
 
 struct LoadedImageSet: Sendable {
@@ -62,15 +62,11 @@ struct CatalogLoader: Sendable {
             }
         }
 
-        guard appIcons.count <= 1 else {
-            throw XCAssetCompilerError.multipleAppIconSets(appIcons.map(\.name))
-        }
-
         return LoadedCatalog(
             url: url,
             imageSets: imageSets,
             colorSets: colorSets,
-            appIcon: appIcons.first
+            appIcons: appIcons
         )
     }
 

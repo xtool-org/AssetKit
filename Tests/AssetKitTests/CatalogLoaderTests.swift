@@ -26,9 +26,8 @@ struct CatalogLoaderTests {
             try Data(appIconJSON.utf8).write(to: dir.appendingPathComponent("Contents.json"))
         }
 
-        let loader = CatalogLoader()
-        await #expect(throws: XCAssetCompilerError.self) {
-            _ = try await loader.load(catalog: tmp)
+        await #expect(throws: XCAssetCompilerError.multipleAppIconSets(["AltIcon", "AppIcon"])) {
+            _ = try await XCAssetCompiler(deploymentTarget: "17.0").compile(catalog: tmp)
         }
     }
 
@@ -47,7 +46,7 @@ struct CatalogLoaderTests {
         let loaded = try await loader.load(catalog: tmp)
         #expect(loaded.imageSets.isEmpty)
         #expect(loaded.colorSets.isEmpty)
-        #expect(loaded.appIcon == nil)
+        #expect(loaded.appIcons.isEmpty)
     }
 
     @Test("Prefixes names inside provides-namespace folders with the folder path")

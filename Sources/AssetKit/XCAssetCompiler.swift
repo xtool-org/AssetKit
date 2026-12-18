@@ -6,8 +6,7 @@ public struct CompileResult: Sendable {
     public var carData: Data
 
     /// Glue needed to ship an `.appiconset` as part of an iOS app bundle.
-    /// `nil` if the catalog contained no `.appiconset`. Present iff the
-    /// catalog contained exactly one `.appiconset`.
+    /// `nil` if no app icon was compiled.
     public var appIconBundle: AppIconBundle?
 
     public init(carData: Data, appIconBundle: AppIconBundle? = nil) {
@@ -76,24 +75,53 @@ public struct XCAssetCompiler: Sendable {
         self.svgRasterizer = svgRasterizer
     }
 
+    /// Compiles a single catalog. Its `.appiconset`, if any, becomes the
+    /// app icon; more than one is an error.
     public func compile(catalog catalogURL: URL) async throws -> CompileResult {
-        let loader = CatalogLoader()
-        let loaded = try await loader.load(catalog: catalogURL)
+        let loaded = try await CatalogLoader().load(catalog: catalogURL)
+        guard loaded.appIcons.count <= 1 else {
+            throw XCAssetCompilerError.multipleAppIconSets(loaded.appIcons.map(\.name).sorted())
+        }
+        return try await compile(loaded: [loaded], appIcon: loaded.appIcons.first)
+    }
 
+    /// Compiles several catalogs into one `Assets.car`, as actool does.
+    ///
+    /// - Parameter appIconName: The `.appiconset` to compile as the app
+    ///   icon (actool's `--app-icon`). Other app icon sets are skipped. If
+    ///   `nil`, no app icon is compiled.
+    public func compile(catalogs catalogURLs: [URL], appIcon appIconName: String?) async throws -> CompileResult {
+        let loader = CatalogLoader()
+        var loaded: [LoadedCatalog] = []
+        for url in catalogURLs {
+            loaded.append(try await loader.load(catalog: url))
+        }
+
+        var appIcon: LoadedAppIcon?
+        if let appIconName {
+            guard let match = loaded.lazy.flatMap(\.appIcons).first(where: { $0.name == appIconName }) else {
+                throw XCAssetCompilerError.appIconNotFound(appIconName)
+            }
+            appIcon = match
+        }
+        return try await compile(loaded: loaded, appIcon: appIcon)
+    }
+
+    private func compile(loaded catalogs: [LoadedCatalog], appIcon: LoadedAppIcon?) async throws -> CompileResult {
         var renditions: [Rendition] = []
 
-        for imageSet in loaded.imageSets {
+        for imageSet in catalogs.flatMap(\.imageSets) {
             renditions.append(contentsOf: try await ImageRenderer.renditions(
                 for: imageSet,
                 svgRasterizer: svgRasterizer
             ))
         }
-        for colorSet in loaded.colorSets {
+        for colorSet in catalogs.flatMap(\.colorSets) {
             renditions.append(contentsOf: try ColorRenderer.renditions(for: colorSet))
         }
 
         var appIconBundle: AppIconBundle?
-        if let appIcon = loaded.appIcon {
+        if let appIcon {
             let plist = try AppIconPlistEmitter.emit(appIcon)
             renditions.append(contentsOf: try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
 
