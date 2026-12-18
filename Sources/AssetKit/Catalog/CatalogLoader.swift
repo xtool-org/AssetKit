@@ -11,12 +11,17 @@ struct LoadedImageSet: Sendable {
     var name: String
     var directory: URL
     var contents: ImageSetContents
+    /// The directory's path in the catalog, including folders that don't
+    /// provide a namespace, like "Icons/Star.imageset".
+    var relativePath = ""
 }
 
 struct LoadedColorSet: Sendable {
     var name: String
     var directory: URL
     var contents: ColorSetContents
+    /// The directory's path in the catalog, like "Brand.colorset".
+    var relativePath = ""
 }
 
 struct LoadedAppIcon: Sendable {
@@ -41,16 +46,16 @@ struct CatalogLoader: Sendable {
         var colorSets: [LoadedColorSet] = []
         var appIcons: [LoadedAppIcon] = []
 
-        try walk(url, namespace: "", fileManager: fm, decoder: decoder) { entry, namespace in
+        try walk(url, namespace: "", relativePath: "", fileManager: fm, decoder: decoder) { entry, namespace, path in
             let ext = entry.pathExtension
             let name = namespace + entry.deletingPathExtension().lastPathComponent
             switch ext {
             case "imageset":
                 let contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
-                imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents))
+                imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
             case "colorset":
                 let contents = try decode(ColorSetContents.self, at: entry, decoder: decoder)
-                colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents))
+                colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
             case "appiconset":
                 guard namespace.isEmpty else { throw XCAssetCompilerError.appIconSetInNamespace(name) }
                 let contents = try decode(AppIconContents.self, at: entry, decoder: decoder)
@@ -91,9 +96,10 @@ struct CatalogLoader: Sendable {
     private func walk(
         _ root: URL,
         namespace: String,
+        relativePath: String,
         fileManager fm: FileManager,
         decoder: JSONDecoder,
-        visit: (URL, String) throws -> Void
+        visit: (URL, String, String) throws -> Void
     ) throws {
         let children = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
         for child in children {
@@ -101,7 +107,7 @@ struct CatalogLoader: Sendable {
             guard values.isDirectory == true else { continue }
             let ext = child.pathExtension
             if ["imageset", "colorset", "appiconset"].contains(ext) {
-                try visit(child, namespace)
+                try visit(child, namespace, relativePath + child.lastPathComponent)
             } else {
                 let hasContents = fm.fileExists(atPath: child.appendingPathComponent("Contents.json").path)
                 let folder = hasContents ? try decode(FolderContents.self, at: child, decoder: decoder) : nil
@@ -109,6 +115,7 @@ struct CatalogLoader: Sendable {
                 try walk(
                     child,
                     namespace: providesNamespace ? namespace + child.lastPathComponent + "/" : namespace,
+                    relativePath: relativePath + child.lastPathComponent + "/",
                     fileManager: fm,
                     decoder: decoder,
                     visit: visit
