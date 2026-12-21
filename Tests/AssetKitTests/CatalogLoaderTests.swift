@@ -78,4 +78,42 @@ struct CatalogLoaderTests {
         let loaded = try await CatalogLoader().load(catalog: tmp)
         #expect(Set(loaded.colorSets.map(\.name)) == ["Top", "Icons/Star", "Icons/Small/Dot", "Icons/Square", "Circle"])
     }
+
+    @Test("Keeps only entries for iOS idioms, skipping ones it doesn't know")
+    func iOSIdioms() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        let images = ["universal", "vision", "iphone", "watch", "ipad", "mac"].map { #"{ "idiom": "\#($0)" }"# }
+        try write(catalog, "Image.imageset", #"{ "images": [\#(images.joined(separator: ", "))], \#(info) }"#)
+        let colors = [color(idiom: "vision"), color(idiom: "universal")]
+        try write(catalog, "Tint.colorset", #"{ "colors": [\#(colors.joined(separator: ", "))], \#(info) }"#)
+
+        let loaded = try await CatalogLoader().load(catalog: catalog)
+        #expect(loaded.imageSets.first?.contents.images.map(\.idiom) == [.universal, .iphone, .ipad])
+        #expect(loaded.colorSets.first?.contents.colors.map(\.idiom) == [.universal])
+    }
+
+    // MARK: - Helpers
+
+    private let info = #""info": { "version": 1, "author": "xcode" }"#
+
+    private func color(idiom: String) -> String {
+        let components = #"{ "red": "1.000", "green": "0.000", "blue": "0.000", "alpha": "1.000" }"#
+        return #"{ "idiom": "\#(idiom)", "color": { "color-space": "srgb", "components": \#(components) } }"#
+    }
+
+    private func makeCatalog() throws -> URL {
+        let catalog = FileManager.default.temporaryDirectory
+            .appendingPathComponent("catalog-\(UUID().uuidString).xcassets", isDirectory: true)
+        try FileManager.default.createDirectory(at: catalog, withIntermediateDirectories: true)
+        try Data("{ \(info) }".utf8).write(to: catalog.appendingPathComponent("Contents.json"))
+        return catalog
+    }
+
+    /// Writes `contents` as the Contents.json of the folder at `path` in `catalog`.
+    private func write(_ catalog: URL, _ path: String, _ contents: String) throws {
+        let dir = catalog.appendingPathComponent(path, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(contents.utf8).write(to: dir.appendingPathComponent("Contents.json"))
+    }
 }
