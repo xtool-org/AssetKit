@@ -54,7 +54,11 @@ struct CatalogLoader: Sendable {
                 let contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
                 imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
             case "colorset":
-                let contents = try decode(ColorSetContents.self, at: entry, decoder: decoder)
+                var contents = try decode(ColorSetContents.self, at: entry, decoder: decoder)
+                // actool compiles nothing for an entry without a color, and
+                // generates no symbol for a set that's left without entries.
+                contents.colors.removeAll { $0.color == nil }
+                guard !contents.colors.isEmpty else { return }
                 colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
             case "appiconset":
                 guard namespace.isEmpty else { throw XCAssetCompilerError.appIconSetInNamespace(name) }

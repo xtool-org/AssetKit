@@ -72,7 +72,8 @@ struct CatalogLoaderTests {
         for path in ["Top", "Icons/Star", "Icons/Small/Dot", "Icons/Plain/Square", "Loose/Circle"] {
             let dir = tmp.appendingPathComponent(path + ".colorset", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try Data("{ \"colors\": [], \(info) }".utf8).write(to: dir.appendingPathComponent("Contents.json"))
+            try Data("{ \"colors\": [\(color(idiom: "universal"))], \(info) }".utf8)
+                .write(to: dir.appendingPathComponent("Contents.json"))
         }
 
         let loaded = try await CatalogLoader().load(catalog: tmp)
@@ -93,9 +94,24 @@ struct CatalogLoaderTests {
         #expect(loaded.colorSets.first?.contents.colors.map(\.idiom) == [.universal])
     }
 
+    @Test("Drops color entries without a color, and color sets left without any")
+    func colorlessEntries() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        // A new project's AccentColor, which follows the system accent.
+        try write(catalog, "AccentColor.colorset", #"{ "colors": [{ "idiom": "universal" }], \#(info) }"#)
+        let darkWithoutColor = #"{ "idiom": "universal", "appearances": [\#(dark)] }"#
+        try write(catalog, "Brand.colorset", #"{ "colors": [\#(color(idiom: "universal")), \#(darkWithoutColor)], \#(info) }"#)
+
+        let loaded = try await CatalogLoader().load(catalog: catalog)
+        #expect(loaded.colorSets.map(\.name) == ["Brand"])
+        #expect(loaded.colorSets.first?.contents.colors.count == 1)
+    }
+
     // MARK: - Helpers
 
     private let info = #""info": { "version": 1, "author": "xcode" }"#
+    private let dark = #"{ "appearance": "luminosity", "value": "dark" }"#
 
     private func color(idiom: String) -> String {
         let components = #"{ "red": "1.000", "green": "0.000", "blue": "0.000", "alpha": "1.000" }"#

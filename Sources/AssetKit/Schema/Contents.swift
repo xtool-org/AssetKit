@@ -210,7 +210,10 @@ struct ColorSetContents: Codable, Sendable {
         var idiom: Idiom
         var appearances: [Appearance]?
         var displayGamut: Gamut?
-        var color: Color
+        /// Absent for an entry left at Xcode's default, like a new project's
+        /// AccentColor (which then follows the system accent). actool compiles
+        /// nothing for such an entry.
+        var color: Color?
 
         enum CodingKeys: String, CodingKey {
             case idiom, appearances, color
