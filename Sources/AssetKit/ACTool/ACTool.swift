@@ -143,6 +143,9 @@ public struct ACTool: Sendable {
             outputs.append(car)
 
             report.outputFiles = outputs.map(\.path)
+            for warning in result.warnings {
+                report.warning(warning.message, location: warning.location)
+            }
         } catch {
             report.error(error)
         }

@@ -5,6 +5,8 @@ struct LoadedCatalog: Sendable {
     var imageSets: [LoadedImageSet]
     var colorSets: [LoadedColorSet]
     var appIcons: [LoadedAppIcon]
+    /// Assets that were skipped, such as types AssetKit can't compile yet.
+    var warnings: [AssetWarning] = []
 }
 
 struct LoadedImageSet: Sendable {
@@ -32,6 +34,40 @@ struct LoadedAppIcon: Sendable {
     var relativePath = ""
 }
 
+/// How the loader treats a folder in a catalog, going by its extension.
+private enum FolderKind {
+    case imageSet
+    case colorSet
+    case appIconSet
+    /// An asset type actool compiles for iOS that AssetKit doesn't yet.
+    /// The associated value names it for the warning.
+    case unsupported(String)
+    /// An asset type for another platform, which actool doesn't compile into
+    /// an iOS app.
+    case otherPlatform
+    /// A plain folder. actool treats folders with extensions it doesn't
+    /// know (like "Icons.v2") the same way.
+    case group
+
+    init(extension ext: String) {
+        switch ext {
+        case "imageset": self = .imageSet
+        case "colorset": self = .colorSet
+        case "appiconset": self = .appIconSet
+        case "symbolset": self = .unsupported("Symbol image sets")
+        case "dataset": self = .unsupported("Data sets")
+        case "spriteatlas": self = .unsupported("Sprite atlases")
+        case "textureset", "cubetextureset", "mipmapset": self = .unsupported("Texture sets")
+        case "arresourcegroup": self = .unsupported("AR resource groups")
+        case "launchimage": self = .unsupported("Launch images")
+        case "stickerpack": self = .unsupported("Sticker packs")
+        // tvOS image stacks and brand assets, visionOS icons, watchOS complications.
+        case "imagestack", "brandassets", "solidimagestack", "complicationset": self = .otherPlatform
+        default: self = .group
+        }
+    }
+}
+
 struct CatalogLoader: Sendable {
     init() {}
 
@@ -49,29 +85,32 @@ struct CatalogLoader: Sendable {
         var imageSets: [LoadedImageSet] = []
         var colorSets: [LoadedColorSet] = []
         var appIcons: [LoadedAppIcon] = []
+        var warnings: [AssetWarning] = []
 
-        try walk(url, namespace: "", relativePath: "", fileManager: fm, decoder: decoder) { entry, namespace, path in
-            let ext = entry.pathExtension
+        try walk(url, namespace: "", relativePath: "", fileManager: fm, decoder: decoder) { entry, kind, namespace, path in
             let name = namespace + entry.deletingPathExtension().lastPathComponent
-            switch ext {
-            case "imageset":
+            switch kind {
+            case .imageSet:
                 let contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
                 imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
-            case "colorset":
+            case .colorSet:
                 var contents = try decode(ColorSetContents.self, at: entry, decoder: decoder)
                 // actool compiles nothing for an entry without a color, and
                 // generates no symbol for a set that's left without entries.
                 contents.colors.removeAll { $0.color == nil }
                 guard !contents.colors.isEmpty else { return }
                 colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
-            case "appiconset":
+            case .appIconSet:
                 guard namespace.isEmpty else { throw XCAssetCompilerError.appIconSetInNamespace(name) }
                 let contents = try decode(AppIconContents.self, at: entry, decoder: decoder)
                 appIcons.append(LoadedAppIcon(name: name, directory: entry, contents: contents, relativePath: path))
-            default:
-                if !ext.isEmpty {
-                    throw XCAssetCompilerError.unsupportedAssetType("\(name).\(ext)")
-                }
+            case .unsupported(let type):
+                warnings.append(AssetWarning(
+                    location: assetLocation(catalog: url, relativePath: path),
+                    message: "\(type) aren't supported yet, so \"\(name)\" was skipped."
+                ))
+            case .otherPlatform, .group:
+                break
             }
         }
 
@@ -79,7 +118,8 @@ struct CatalogLoader: Sendable {
             url: url,
             imageSets: imageSets,
             colorSets: colorSets,
-            appIcons: appIcons
+            appIcons: appIcons,
+            warnings: warnings
         )
     }
 
@@ -101,9 +141,9 @@ struct CatalogLoader: Sendable {
         }
     }
 
-    /// Calls `visit` with each asset folder under `root`, the namespace it's
-    /// in, and its path in the catalog. Errors it throws come out as
-    /// ``AssetError``s located at that folder.
+    /// Calls `visit` with each asset folder under `root`, its kind, the
+    /// namespace it's in, and its path in the catalog. Errors it throws come
+    /// out as ``AssetError``s located at that folder.
     private func walk(
         _ root: URL,
         catalog: URL? = nil,
@@ -111,7 +151,7 @@ struct CatalogLoader: Sendable {
         relativePath: String,
         fileManager fm: FileManager,
         decoder: JSONDecoder,
-        visit: (URL, String, String) throws -> Void
+        visit: (URL, FolderKind, String, String) throws -> Void
     ) throws {
         let catalog = catalog ?? root
         let children = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
@@ -127,8 +167,9 @@ struct CatalogLoader: Sendable {
                 }
             }
 
-            if ["imageset", "colorset", "appiconset"].contains(child.pathExtension) {
-                try located { try visit(child, namespace, path) }
+            let kind = FolderKind(extension: child.pathExtension)
+            guard case .group = kind else {
+                try located { try visit(child, kind, namespace, path) }
                 continue
             }
             let hasContents = fm.fileExists(atPath: child.appendingPathComponent("Contents.json").path)

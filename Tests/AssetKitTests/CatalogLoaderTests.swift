@@ -108,6 +108,32 @@ struct CatalogLoaderTests {
         #expect(loaded.colorSets.first?.contents.colors.count == 1)
     }
 
+    @Test("Skips other platforms' asset types, warns about unsupported ones, and walks unknown ones")
+    func typedFolders() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        // A visionOS app icon holds image sets of its own.
+        let stack = "AppIcon.solidimagestack"
+        try write(catalog, stack, #"{ "layers": [{ "filename": "Front.solidimagestacklayer" }], \#(info) }"#)
+        try write(catalog, "\(stack)/Front.solidimagestacklayer", "{ \(info) }")
+        try write(
+            catalog,
+            "\(stack)/Front.solidimagestacklayer/Content.imageset",
+            #"{ "images": [{ "idiom": "vision", "scale": "2x" }], \#(info) }"#
+        )
+        try write(catalog, "Rocket.symbolset", #"{ "symbols": [], \#(info) }"#)
+        // actool treats a folder whose extension isn't an asset type as a group.
+        try write(catalog, "Icons.v2", "{ \(info) }")
+        try write(catalog, "Icons.v2/Star.imageset", #"{ "images": [], \#(info) }"#)
+
+        let loaded = try await CatalogLoader().load(catalog: catalog)
+        #expect(loaded.imageSets.map(\.name) == ["Star"])
+        #expect(loaded.warnings == [AssetWarning(
+            location: "\(catalog.path):./Rocket.symbolset",
+            message: #"Symbol image sets aren't supported yet, so "Rocket" was skipped."#
+        )])
+    }
+
     @Test("Errors are located at the asset they're in")
     func errorLocation() async throws {
         let catalog = try makeCatalog()

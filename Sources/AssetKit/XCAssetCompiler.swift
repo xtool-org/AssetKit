@@ -9,9 +9,13 @@ public struct CompileResult: Sendable {
     /// `nil` if no app icon was compiled.
     public var appIconBundle: AppIconBundle?
 
-    public init(carData: Data, appIconBundle: AppIconBundle? = nil) {
+    /// Assets that were skipped, such as types AssetKit can't compile yet.
+    public var warnings: [AssetWarning]
+
+    public init(carData: Data, appIconBundle: AppIconBundle? = nil, warnings: [AssetWarning] = []) {
         self.carData = carData
         self.appIconBundle = appIconBundle
+        self.warnings = warnings
     }
 }
 
@@ -161,7 +165,7 @@ public struct XCAssetCompiler: Sendable {
         let writer = CARWriter(deploymentTarget: deploymentTarget, renditions: renditions)
         let bytes = try writer.write()
 
-        return CompileResult(carData: bytes, appIconBundle: appIconBundle)
+        return CompileResult(carData: bytes, appIconBundle: appIconBundle, warnings: catalogs.flatMap(\.warnings))
     }
 
     /// Runs `body`, attributing the ``XCAssetCompilerError``s it throws to

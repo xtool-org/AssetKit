@@ -42,8 +42,8 @@ struct ACToolReport: Sendable {
         }
     }
 
-    mutating func warning(_ message: String) {
-        diagnostics.append(Diagnostic(severity: .warning, message: message))
+    mutating func warning(_ message: String, location: String? = nil) {
+        diagnostics.append(Diagnostic(severity: .warning, message: message, location: location))
     }
 
     mutating func notice(_ message: String) {

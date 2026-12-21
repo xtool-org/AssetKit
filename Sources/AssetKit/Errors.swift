@@ -21,6 +21,20 @@ public struct AssetError: Error, Sendable, Equatable, CustomStringConvertible {
     public var description: String { error.description }
 }
 
+/// A warning about one asset of a catalog that was still compiled.
+public struct AssetWarning: Sendable, Hashable, CustomStringConvertible {
+    /// The catalog and the asset's path inside it, as in ``AssetError``.
+    public var location: String
+    public var message: String
+
+    public init(location: String, message: String) {
+        self.location = location
+        self.message = message
+    }
+
+    public var description: String { "\(location): \(message)" }
+}
+
 public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case missingContentsJSON(path: String)
     case malformedContentsJSON(path: String, underlying: String)

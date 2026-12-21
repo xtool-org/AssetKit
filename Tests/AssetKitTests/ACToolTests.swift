@@ -177,9 +177,17 @@ struct ACToolTests {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(contents.utf8).write(to: dir.appendingPathComponent("Contents.json"))
         }
+        try write("Rocket.symbolset", #"{ "symbols": [], \#(info) }"#)
 
         let arguments = ["--output-format", "human-readable-text", "--compile", "out", "A.xcassets", "B.xcassets"]
+        let output = try await ACTool(arguments: arguments).run(workingDirectory: root)
         let catalog = b.standardizedFileURL.path
+        #expect(String(decoding: output, as: UTF8.self).hasPrefix("""
+        /* com.apple.actool.warnings */
+        \(catalog):./Rocket.symbolset: warning: Symbol image sets aren't supported yet, so "Rocket" was skipped.
+
+        """))
+
         try write("Broken.imageset", #"{ "images": ["#)
         let error = await #expect(throws: ACToolError.self) {
             try await ACTool(arguments: arguments).run(workingDirectory: root)
