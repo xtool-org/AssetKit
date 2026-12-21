@@ -111,7 +111,8 @@ public struct ACTool: Sendable {
         do {
             let compiler = XCAssetCompiler(
                 deploymentTarget: options.minimumDeploymentTarget ?? "15.0",
-                svgRasterizer: svgRasterizer
+                svgRasterizer: svgRasterizer,
+                targetDevices: options.targetDevices
             )
             let result = try await compiler.compile(catalogs: catalogs, appIcon: appIcon)
             try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
@@ -175,7 +176,7 @@ public struct ACTool: Sendable {
         do {
             var result: [LoadedCatalog] = []
             for catalog in catalogs {
-                result.append(try await CatalogLoader().load(catalog: catalog))
+                result.append(try await CatalogLoader(targetDevices: options.targetDevices).load(catalog: catalog))
             }
             loaded = result
         } catch {

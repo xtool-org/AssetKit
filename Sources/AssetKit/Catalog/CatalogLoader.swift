@@ -69,7 +69,12 @@ private enum FolderKind {
 }
 
 struct CatalogLoader: Sendable {
-    init() {}
+    /// The devices to keep image and color entries for. Empty keeps them all.
+    var targetDevices: Set<TargetDevice>
+
+    init(targetDevices: Set<TargetDevice> = []) {
+        self.targetDevices = targetDevices
+    }
 
     /// - Throws: An ``AssetError`` for a problem with one asset, or an
     ///   ``XCAssetCompilerError`` for one with the catalog itself.
@@ -91,13 +96,17 @@ struct CatalogLoader: Sendable {
             let name = namespace + entry.deletingPathExtension().lastPathComponent
             switch kind {
             case .imageSet:
-                let contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
+                var contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
+                contents.images = contents.images.thinned(for: targetDevices)
+                // Like an empty color set, a set without images gets no symbol.
+                guard contents.images.contains(where: \.hasContent) else { return }
                 imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
             case .colorSet:
                 var contents = try decode(ColorSetContents.self, at: entry, decoder: decoder)
                 // actool compiles nothing for an entry without a color, and
                 // generates no symbol for a set that's left without entries.
                 contents.colors.removeAll { $0.color == nil }
+                contents.colors = contents.colors.thinned(for: targetDevices)
                 guard !contents.colors.isEmpty else { return }
                 colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
             case .appIconSet:

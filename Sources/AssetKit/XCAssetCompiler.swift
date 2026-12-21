@@ -70,13 +70,19 @@ public struct XCAssetCompiler: Sendable {
     /// when you need a different rasteriser (no PATH dep, different
     /// performance profile, sandbox restrictions, etc).
     public var svgRasterizer: any SVGRasterizer
+    /// The devices to compile image and color sets for, like actool's
+    /// `--target-device`. Empty compiles every iOS idiom. App icons aren't
+    /// thinned yet.
+    public var targetDevices: Set<TargetDevice>
 
     public init(
         deploymentTarget: String,
-        svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer()
+        svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer(),
+        targetDevices: Set<TargetDevice> = []
     ) {
         self.deploymentTarget = deploymentTarget
         self.svgRasterizer = svgRasterizer
+        self.targetDevices = targetDevices
     }
 
     /// Compiles a single catalog. Its `.appiconset`, if any, becomes the
@@ -85,7 +91,7 @@ public struct XCAssetCompiler: Sendable {
     /// - Throws: An ``AssetError`` for a problem with one asset, or an
     ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalog catalogURL: URL) async throws -> CompileResult {
-        let loaded = try await CatalogLoader().load(catalog: catalogURL)
+        let loaded = try await CatalogLoader(targetDevices: targetDevices).load(catalog: catalogURL)
         guard loaded.appIcons.count <= 1 else {
             throw XCAssetCompilerError.multipleAppIconSets(loaded.appIcons.map(\.name).sorted())
         }
@@ -100,7 +106,7 @@ public struct XCAssetCompiler: Sendable {
     /// - Throws: An ``AssetError`` for a problem with one asset, or an
     ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalogs catalogURLs: [URL], appIcon appIconName: String?) async throws -> CompileResult {
-        let loader = CatalogLoader()
+        let loader = CatalogLoader(targetDevices: targetDevices)
         var loaded: [LoadedCatalog] = []
         for url in catalogURLs {
             loaded.append(try await loader.load(catalog: url))

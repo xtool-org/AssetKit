@@ -84,7 +84,8 @@ struct CatalogLoaderTests {
     func iOSIdioms() async throws {
         let catalog = try makeCatalog()
         defer { try? FileManager.default.removeItem(at: catalog) }
-        let images = ["universal", "vision", "iphone", "watch", "ipad", "mac"].map { #"{ "idiom": "\#($0)" }"# }
+        let images = ["universal", "vision", "iphone", "watch", "ipad", "mac"]
+            .map { #"{ "idiom": "\#($0)", "filename": "\#($0).png" }"# }
         try write(catalog, "Image.imageset", #"{ "images": [\#(images.joined(separator: ", "))], \#(info) }"#)
         let colors = [color(idiom: "vision"), color(idiom: "universal")]
         try write(catalog, "Tint.colorset", #"{ "colors": [\#(colors.joined(separator: ", "))], \#(info) }"#)
@@ -124,7 +125,7 @@ struct CatalogLoaderTests {
         try write(catalog, "Rocket.symbolset", #"{ "symbols": [], \#(info) }"#)
         // actool treats a folder whose extension isn't an asset type as a group.
         try write(catalog, "Icons.v2", "{ \(info) }")
-        try write(catalog, "Icons.v2/Star.imageset", #"{ "images": [], \#(info) }"#)
+        try write(catalog, "Icons.v2/Star.imageset", #"{ "images": [\#(image(idiom: "universal"))], \#(info) }"#)
 
         let loaded = try await CatalogLoader().load(catalog: catalog)
         #expect(loaded.imageSets.map(\.name) == ["Star"])
@@ -151,6 +152,69 @@ struct CatalogLoaderTests {
         }
     }
 
+    @Test("Thins entries for the target devices like actool")
+    func deviceThinning() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        let all = ["universal", "iphone", "ipad"].map { image(idiom: $0) }
+        try write(catalog, "All.imageset", #"{ "images": [\#(all.joined(separator: ", "))], \#(info) }"#)
+        try write(catalog, "Pad.imageset", #"{ "images": [\#(image(idiom: "ipad"))], \#(info) }"#)
+        // A pad entry only replaces the universal one with the same traits,
+        // and only if it has an image.
+        let partial = [
+            image(idiom: "universal"), image(idiom: "universal", scale: "3x"),
+            image(idiom: "universal", extra: #", "appearances": [\#(dark)]"#),
+            image(idiom: "ipad"), #"{ "idiom": "ipad", "scale": "3x" }"#,
+        ]
+        try write(catalog, "Partial.imageset", #"{ "images": [\#(partial.joined(separator: ", "))], \#(info) }"#)
+        let colors = [color(idiom: "universal"), color(idiom: "ipad")]
+        try write(catalog, "Tint.colorset", #"{ "colors": [\#(colors.joined(separator: ", "))], \#(info) }"#)
+
+        func load(_ devices: Set<TargetDevice>) async throws -> [String: [String]] {
+            let loaded = try await CatalogLoader(targetDevices: devices).load(catalog: catalog)
+            var out: [String: [String]] = [:]
+            for set in loaded.imageSets {
+                out[set.name] = set.contents.images.map { image in
+                    let dark = image.appearances == nil ? "" : " dark"
+                    return "\(image.idiom.rawValue) \(image.scale?.rawValue ?? "any")\(dark)"
+                }
+            }
+            for set in loaded.colorSets {
+                out[set.name] = set.contents.colors.map(\.idiom.rawValue)
+            }
+            return out
+        }
+
+        #expect(try await load([.iphone]) == [
+            "All": ["universal 2x", "iphone 2x"],
+            "Partial": ["universal 2x", "universal 3x", "universal 2x dark"],
+            "Tint": ["universal"],
+        ])
+        #expect(try await load([.ipad]) == [
+            "All": ["ipad 2x"],
+            "Pad": ["ipad 2x"],
+            "Partial": ["universal 3x", "universal 2x dark", "ipad 2x", "ipad 3x"],
+            "Tint": ["ipad"],
+        ])
+        #expect(try await load([.iphone, .ipad]) == [
+            "All": ["universal 2x", "iphone 2x", "ipad 2x"],
+            "Pad": ["ipad 2x"],
+            "Partial": ["universal 2x", "universal 3x", "universal 2x dark", "ipad 2x", "ipad 3x"],
+            "Tint": ["universal", "ipad"],
+        ])
+    }
+
+    @Test("Drops image sets without any images")
+    func imagelessSets() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        try write(catalog, "None.imageset", #"{ "images": [], \#(info) }"#)
+        try write(catalog, "Slots.imageset", #"{ "images": [{ "idiom": "universal", "scale": "2x" }], \#(info) }"#)
+
+        let loaded = try await CatalogLoader().load(catalog: catalog)
+        #expect(loaded.imageSets.isEmpty)
+    }
+
     // MARK: - Helpers
 
     private let info = #""info": { "version": 1, "author": "xcode" }"#
@@ -159,6 +223,10 @@ struct CatalogLoaderTests {
     private func color(idiom: String) -> String {
         let components = #"{ "red": "1.000", "green": "0.000", "blue": "0.000", "alpha": "1.000" }"#
         return #"{ "idiom": "\#(idiom)", "color": { "color-space": "srgb", "components": \#(components) } }"#
+    }
+
+    private func image(idiom: String, scale: String = "2x", extra: String = "") -> String {
+        #"{ "idiom": "\#(idiom)", "scale": "\#(scale)", "filename": "\#(idiom)@\#(scale).png"\#(extra) }"#
     }
 
     private func makeCatalog() throws -> URL {

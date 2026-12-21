@@ -195,6 +195,31 @@ struct ACToolTests {
         #expect(error?.description.contains("\n\(catalog):./Broken.imageset: error: Could not parse") == true)
     }
 
+    @Test("Thins for the --target-device families it's given")
+    func targetDevices() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = root.appendingPathComponent("A.xcassets")
+        try TestCatalog.make(at: catalog, colors: ["Shared"])
+        let dir = catalog.appendingPathComponent("PadOnly.colorset")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let color = #"{ "color-space": "srgb", "components": { "red": "1", "green": "0", "blue": "0", "alpha": "1" } }"#
+        let json = #"{ "colors": [{ "idiom": "ipad", "color": \#(color) }], "info": { "version": 1, "author": "xcode" } }"#
+        try Data(json.utf8).write(to: dir.appendingPathComponent("Contents.json"))
+
+        func symbols(_ devices: [String]) async throws -> String {
+            let arguments = ["--compile", "out", "--generate-swift-asset-symbols", "Symbols.swift", "A.xcassets"]
+                + devices.flatMap { ["--target-device", $0] }
+            _ = try await ACTool(arguments: arguments).run(workingDirectory: root)
+            return try String(contentsOf: root.appendingPathComponent("Symbols.swift"), encoding: .utf8)
+        }
+
+        let phone = try await symbols(["iphone", "watch"])
+        #expect(phone.contains("static let shared ") && !phone.contains("padOnly"))
+        let pad = try await symbols(["ipad"])
+        #expect(pad.contains("static let shared ") && pad.contains("static let padOnly "))
+    }
+
     @Test("Only iOS platforms are supported")
     func unsupportedPlatform() async throws {
         let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])

@@ -3,8 +3,8 @@ import Foundation
 
 /// actool's command line, limited to the flags SwiftBuild passes.
 ///
-/// Flags that don't affect what AssetKit emits (device thinning, sticker
-/// packs, on-demand resources, ...) are accepted and ignored, so the
+/// Flags that don't affect what AssetKit emits (device model thinning,
+/// sticker packs, on-demand resources, ...) are accepted and ignored, so the
 /// invocations SwiftBuild makes parse cleanly. They are hidden from `--help`.
 struct ACToolOptions: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -52,6 +52,18 @@ struct ACToolOptions: ParsableCommand {
     @Option(help: "The platform to compile for. Only iphoneos and iphonesimulator are supported.")
     var platform: String?
 
+    @Option(help: ArgumentHelp(
+        "A device family to compile image and color sets for (iphone or ipad). Repeat for each family.",
+        valueName: "device"
+    ))
+    var targetDevice: [String] = []
+
+    /// The `--target-device` families AssetKit can thin for. Others (like
+    /// `watch` on an iOS platform) are ignored.
+    var targetDevices: Set<TargetDevice> {
+        Set(targetDevice.compactMap(TargetDevice.init(rawValue:)))
+    }
+
     // MARK: Asset symbols (not supported yet)
 
     @Option(help: .hidden) var bundleIdentifier: String?
@@ -73,7 +85,6 @@ struct ACToolOptions: ParsableCommand {
     @Flag(help: .hidden) var compressPngs = false
     @Flag(help: .hidden) var includeStickerContent = false
 
-    @Option(help: .hidden) var targetDevice: [String] = []
     @Option(help: .hidden) var alternateAppIcon: [String] = []
     @Option(help: .hidden) var includeLanguage: [String] = []
     @Option(help: .hidden) var launchImage: String?
