@@ -108,6 +108,23 @@ struct CatalogLoaderTests {
         #expect(loaded.colorSets.first?.contents.colors.count == 1)
     }
 
+    @Test("Errors are located at the asset they're in")
+    func errorLocation() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        try write(catalog, "Group", "{ \(info) }")
+        try write(catalog, "Group/Broken.imageset", #"{ "images": [{ "idiom": "universal" "#)
+
+        let error = await #expect(throws: AssetError.self) {
+            _ = try await CatalogLoader().load(catalog: catalog)
+        }
+        #expect(error?.location == "\(catalog.path):./Group/Broken.imageset")
+        guard case .malformedContentsJSON = error?.error else {
+            Issue.record("Expected malformedContentsJSON, got \(String(describing: error))")
+            return
+        }
+    }
+
     // MARK: - Helpers
 
     private let info = #""info": { "version": 1, "author": "xcode" }"#

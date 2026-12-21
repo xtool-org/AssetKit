@@ -77,12 +77,15 @@ public struct XCAssetCompiler: Sendable {
 
     /// Compiles a single catalog. Its `.appiconset`, if any, becomes the
     /// app icon; more than one is an error.
+    ///
+    /// - Throws: An ``AssetError`` for a problem with one asset, or an
+    ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalog catalogURL: URL) async throws -> CompileResult {
         let loaded = try await CatalogLoader().load(catalog: catalogURL)
         guard loaded.appIcons.count <= 1 else {
             throw XCAssetCompilerError.multipleAppIconSets(loaded.appIcons.map(\.name).sorted())
         }
-        return try await compile(loaded: [loaded], appIcon: loaded.appIcons.first)
+        return try await compile(loaded: [loaded], appIcon: loaded.appIcons.first.map { ($0, loaded) })
     }
 
     /// Compiles several catalogs into one `Assets.car`, as actool does.
@@ -90,6 +93,8 @@ public struct XCAssetCompiler: Sendable {
     /// - Parameter appIconName: The `.appiconset` to compile as the app
     ///   icon (actool's `--app-icon`). Other app icon sets are skipped. If
     ///   `nil`, no app icon is compiled.
+    /// - Throws: An ``AssetError`` for a problem with one asset, or an
+    ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalogs catalogURLs: [URL], appIcon appIconName: String?) async throws -> CompileResult {
         let loader = CatalogLoader()
         var loaded: [LoadedCatalog] = []
@@ -97,9 +102,10 @@ public struct XCAssetCompiler: Sendable {
             loaded.append(try await loader.load(catalog: url))
         }
 
-        var appIcon: LoadedAppIcon?
+        var appIcon: (LoadedAppIcon, LoadedCatalog)?
         if let appIconName {
-            guard let match = loaded.lazy.flatMap(\.appIcons).first(where: { $0.name == appIconName }) else {
+            let matches = loaded.lazy.flatMap { catalog in catalog.appIcons.lazy.map { ($0, catalog) } }
+            guard let match = matches.first(where: { $0.0.name == appIconName }) else {
                 throw XCAssetCompilerError.appIconNotFound(appIconName)
             }
             appIcon = match
@@ -107,23 +113,32 @@ public struct XCAssetCompiler: Sendable {
         return try await compile(loaded: loaded, appIcon: appIcon)
     }
 
-    private func compile(loaded catalogs: [LoadedCatalog], appIcon: LoadedAppIcon?) async throws -> CompileResult {
+    private func compile(
+        loaded catalogs: [LoadedCatalog],
+        appIcon: (icon: LoadedAppIcon, catalog: LoadedCatalog)?
+    ) async throws -> CompileResult {
         var renditions: [Rendition] = []
 
-        for imageSet in catalogs.flatMap(\.imageSets) {
-            renditions.append(contentsOf: try await ImageRenderer.renditions(
-                for: imageSet,
-                svgRasterizer: svgRasterizer
-            ))
-        }
-        for colorSet in catalogs.flatMap(\.colorSets) {
-            renditions.append(contentsOf: try ColorRenderer.renditions(for: colorSet))
+        for catalog in catalogs {
+            for imageSet in catalog.imageSets {
+                renditions += try await located(catalog, imageSet.relativePath) {
+                    try await ImageRenderer.renditions(for: imageSet, svgRasterizer: svgRasterizer)
+                }
+            }
+            for colorSet in catalog.colorSets {
+                renditions += try await located(catalog, colorSet.relativePath) {
+                    try ColorRenderer.renditions(for: colorSet)
+                }
+            }
         }
 
         var appIconBundle: AppIconBundle?
-        if let appIcon {
-            let plist = try AppIconPlistEmitter.emit(appIcon)
-            renditions.append(contentsOf: try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
+        if let (appIcon, catalog) = appIcon {
+            let (plist, iconRenditions) = try await located(catalog, appIcon.relativePath) {
+                let plist = try AppIconPlistEmitter.emit(appIcon)
+                return (plist, try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
+            }
+            renditions += iconRenditions
 
             var looseFiles: [LooseFile] = []
             var seen: Set<String> = []
@@ -147,5 +162,19 @@ public struct XCAssetCompiler: Sendable {
         let bytes = try writer.write()
 
         return CompileResult(carData: bytes, appIconBundle: appIconBundle)
+    }
+
+    /// Runs `body`, attributing the ``XCAssetCompilerError``s it throws to
+    /// the asset at `relativePath` in `catalog`.
+    private func located<T>(
+        _ catalog: LoadedCatalog,
+        _ relativePath: String,
+        _ body: () async throws -> T
+    ) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as XCAssetCompilerError {
+            throw AssetError(location: assetLocation(catalog: catalog.url, relativePath: relativePath), error: error)
+        }
     }
 }

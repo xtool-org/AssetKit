@@ -28,11 +28,15 @@ struct LoadedAppIcon: Sendable {
     var name: String
     var directory: URL
     var contents: AppIconContents
+    /// The directory's path in the catalog, like "AppIcon.appiconset".
+    var relativePath = ""
 }
 
 struct CatalogLoader: Sendable {
     init() {}
 
+    /// - Throws: An ``AssetError`` for a problem with one asset, or an
+    ///   ``XCAssetCompilerError`` for one with the catalog itself.
     func load(catalog url: URL) async throws -> LoadedCatalog {
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -63,7 +67,7 @@ struct CatalogLoader: Sendable {
             case "appiconset":
                 guard namespace.isEmpty else { throw XCAssetCompilerError.appIconSetInNamespace(name) }
                 let contents = try decode(AppIconContents.self, at: entry, decoder: decoder)
-                appIcons.append(LoadedAppIcon(name: name, directory: entry, contents: contents))
+                appIcons.append(LoadedAppIcon(name: name, directory: entry, contents: contents, relativePath: path))
             default:
                 if !ext.isEmpty {
                     throw XCAssetCompilerError.unsupportedAssetType("\(name).\(ext)")
@@ -97,34 +101,50 @@ struct CatalogLoader: Sendable {
         }
     }
 
+    /// Calls `visit` with each asset folder under `root`, the namespace it's
+    /// in, and its path in the catalog. Errors it throws come out as
+    /// ``AssetError``s located at that folder.
     private func walk(
         _ root: URL,
+        catalog: URL? = nil,
         namespace: String,
         relativePath: String,
         fileManager fm: FileManager,
         decoder: JSONDecoder,
         visit: (URL, String, String) throws -> Void
     ) throws {
+        let catalog = catalog ?? root
         let children = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
         for child in children {
             let values = try child.resourceValues(forKeys: [.isDirectoryKey])
             guard values.isDirectory == true else { continue }
-            let ext = child.pathExtension
-            if ["imageset", "colorset", "appiconset"].contains(ext) {
-                try visit(child, namespace, relativePath + child.lastPathComponent)
-            } else {
-                let hasContents = fm.fileExists(atPath: child.appendingPathComponent("Contents.json").path)
-                let folder = hasContents ? try decode(FolderContents.self, at: child, decoder: decoder) : nil
-                let providesNamespace = folder?.properties?.providesNamespace == true
-                try walk(
-                    child,
-                    namespace: providesNamespace ? namespace + child.lastPathComponent + "/" : namespace,
-                    relativePath: relativePath + child.lastPathComponent + "/",
-                    fileManager: fm,
-                    decoder: decoder,
-                    visit: visit
-                )
+            let path = relativePath + child.lastPathComponent
+            func located<T>(_ body: () throws -> T) throws -> T {
+                do {
+                    return try body()
+                } catch let error as XCAssetCompilerError {
+                    throw AssetError(location: assetLocation(catalog: catalog, relativePath: path), error: error)
+                }
             }
+
+            if ["imageset", "colorset", "appiconset"].contains(child.pathExtension) {
+                try located { try visit(child, namespace, path) }
+                continue
+            }
+            let hasContents = fm.fileExists(atPath: child.appendingPathComponent("Contents.json").path)
+            let folder = try located {
+                hasContents ? try decode(FolderContents.self, at: child, decoder: decoder) : nil
+            }
+            let providesNamespace = folder?.properties?.providesNamespace == true
+            try walk(
+                child,
+                catalog: catalog,
+                namespace: providesNamespace ? namespace + child.lastPathComponent + "/" : namespace,
+                relativePath: path + "/",
+                fileManager: fm,
+                decoder: decoder,
+                visit: visit
+            )
         }
     }
 }

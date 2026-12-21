@@ -144,7 +144,7 @@ public struct ACTool: Sendable {
 
             report.outputFiles = outputs.map(\.path)
         } catch {
-            report.error(String(describing: error))
+            report.error(error)
         }
 
         if let exportDependencyInfo = options.exportDependencyInfo {
@@ -176,7 +176,7 @@ public struct ACTool: Sendable {
             }
             loaded = result
         } catch {
-            report.error(String(describing: error))
+            report.error(error)
             return
         }
 

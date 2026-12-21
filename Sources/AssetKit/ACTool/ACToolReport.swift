@@ -10,6 +10,10 @@ struct ACToolReport: Sendable {
     struct Diagnostic: Sendable {
         var severity: Severity
         var message: String
+        /// Where the diagnostic is, like actool's
+        /// `/path/Assets.xcassets:./Icons/Star.imageset` for one asset.
+        /// Defaults to ``ACToolReport/diagnosticLocation``.
+        var location: String?
     }
 
     var diagnostics: [Diagnostic] = []
@@ -17,16 +21,25 @@ struct ACToolReport: Sendable {
     var outputFiles: [String]?
     var version: (bundleVersion: String, shortBundleVersion: String)?
     var assetTagCombinations: [[String]]?
-    /// Path that human-readable diagnostics are attributed to (actool uses
-    /// the first input catalog).
+    /// Path that human-readable diagnostics without their own location are
+    /// attributed to (the first input catalog).
     var diagnosticLocation: String?
 
     var hasErrors: Bool {
         diagnostics.contains { $0.severity == .error }
     }
 
-    mutating func error(_ message: String) {
-        diagnostics.append(Diagnostic(severity: .error, message: message))
+    mutating func error(_ message: String, location: String? = nil) {
+        diagnostics.append(Diagnostic(severity: .error, message: message, location: location))
+    }
+
+    /// Reports `error`, at its asset if it's an ``AssetError``.
+    mutating func error(_ error: any Error) {
+        if let error = error as? AssetError {
+            self.error(error.description, location: error.location)
+        } else {
+            self.error(String(describing: error))
+        }
     }
 
     mutating func warning(_ message: String) {
@@ -99,8 +112,8 @@ struct ACToolReport: Sendable {
             case .warning: "warning"
             case .notice: "note"
             }
-            let prefix = diagnosticLocation.map { "\($0): " } ?? ""
             for diagnostic in matching {
+                let prefix = (diagnostic.location ?? diagnosticLocation).map { "\($0): " } ?? ""
                 // One line per diagnostic, so build systems can parse them.
                 let message = diagnostic.message.split(whereSeparator: \.isNewline).joined(separator: " ")
                 out += "\(prefix)\(label): \(message)\n"

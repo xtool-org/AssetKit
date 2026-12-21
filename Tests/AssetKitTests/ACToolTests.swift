@@ -164,6 +164,29 @@ struct ACToolTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("deps/deps").path))
     }
 
+    @Test("Diagnostics about an asset are located at it, not at the first catalog")
+    func assetDiagnostics() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.make(at: root.appendingPathComponent("A.xcassets"), colors: ["Accent"])
+        let b = root.appendingPathComponent("B.xcassets")
+        try TestCatalog.make(at: b, colors: [])
+        let info = #""info": { "version": 1, "author": "xcode" }"#
+        func write(_ path: String, _ contents: String) throws {
+            let dir = b.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(contents.utf8).write(to: dir.appendingPathComponent("Contents.json"))
+        }
+
+        let arguments = ["--output-format", "human-readable-text", "--compile", "out", "A.xcassets", "B.xcassets"]
+        let catalog = b.standardizedFileURL.path
+        try write("Broken.imageset", #"{ "images": ["#)
+        let error = await #expect(throws: ACToolError.self) {
+            try await ACTool(arguments: arguments).run(workingDirectory: root)
+        }
+        #expect(error?.description.contains("\n\(catalog):./Broken.imageset: error: Could not parse") == true)
+    }
+
     @Test("Only iOS platforms are supported")
     func unsupportedPlatform() async throws {
         let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])

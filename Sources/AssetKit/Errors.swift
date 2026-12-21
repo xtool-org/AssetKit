@@ -1,5 +1,26 @@
 import Foundation
 
+/// Where actool reports a diagnostic about one asset: the catalog, then the
+/// asset's path inside it, like `/path/Assets.xcassets:./Icons/Star.imageset`.
+func assetLocation(catalog: URL, relativePath: String) -> String {
+    "\(catalog.path):./\(relativePath)"
+}
+
+/// An error in one asset of a catalog.
+public struct AssetError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// The catalog and the asset's path inside it, like
+    /// `/path/Assets.xcassets:./Icons/Star.imageset`.
+    public var location: String
+    public var error: XCAssetCompilerError
+
+    public init(location: String, error: XCAssetCompilerError) {
+        self.location = location
+        self.error = error
+    }
+
+    public var description: String { error.description }
+}
+
 public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case missingContentsJSON(path: String)
     case malformedContentsJSON(path: String, underlying: String)
