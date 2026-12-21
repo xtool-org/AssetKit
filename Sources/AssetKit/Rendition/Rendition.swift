@@ -61,8 +61,8 @@ struct ColorBody: Sendable {
 }
 
 /// Source file kept verbatim inside a DWAR envelope rather than rasterised
-/// or re-encoded. Used for `.svg` (LZFSE-compressed XML inner payload) and
-/// `.jpg` (raw JPEG inner payload). The source-format distinction is carried
+/// or re-encoded. Used for `.svg` (LZFSE-compressed XML inner payload),
+/// `.jpg` (raw JPEG inner payload) and `.heic` (raw HEIF inner payload). The source-format distinction is carried
 /// in the surrounding CSI header's `pixelFormat` and in `Format` below.
 struct PreservedSourceBody: Sendable {
     /// Source format plus the per-format data CoreUI needs alongside the
@@ -75,6 +75,9 @@ struct PreservedSourceBody: Sendable {
     enum Format: Sendable {
         case svg
         case jpeg(width: UInt32, height: UInt32)
+        /// `width` and `height` are the primary image's stored size, before
+        /// `orientation` (EXIF-style, 1 for upright) is applied.
+        case heif(width: UInt32, height: UInt32, orientation: UInt32)
     }
 
     var format: Format

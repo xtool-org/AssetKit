@@ -29,9 +29,10 @@ enum TVLEntry {
     /// Type 1004 (8-byte value) as named colors carry it: all zero.
     case colorSlice
 
-    /// Type 1006 (4-byte value): always 1 in the reference. Likely a
-    /// bitmap-count / has-mipmap-stages flag.
-    case bitmapFlag
+    /// Type 1006 (4-byte value): the image's EXIF orientation, 1 when it's
+    /// upright. actool 27.3 writes 6 for a HEIF image rotated a quarter turn
+    /// clockwise, and 1 for everything that can't be rotated.
+    case orientation(UInt32)
 
     /// Type 1007 (4-byte value): bytes per row, aligned up to 16. Caller
     /// passes the pixel width; encoding computes `width * 4` then rounds up
@@ -67,10 +68,10 @@ enum TVLEntry {
             w.writeLE(UInt32(1004))
             w.writeLE(UInt32(8))
             w.writeLE(UInt64(0))
-        case .bitmapFlag:
+        case .orientation(let orientation):
             w.writeLE(UInt32(1006))
             w.writeLE(UInt32(4))
-            w.writeLE(UInt32(1))
+            w.writeLE(orientation)
         case .bytesPerRow(let width):
             w.writeLE(UInt32(1007))
             w.writeLE(UInt32(4))

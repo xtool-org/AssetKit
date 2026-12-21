@@ -52,6 +52,7 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case notADirectory(path: String)
     case unsupportedAssetType(String)
     case malformedJPEG(reason: String)
+    case malformedHEIF(reason: String)
     case unsupportedAppIconSource(asset: String, filename: String)
     case svgDimensionsMissing(asset: String, filename: String)
     case svgRasterizationFailed(asset: String, filename: String, underlying: String)
@@ -92,6 +93,8 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "Unsupported asset type: \(name)"
         case .malformedJPEG(let reason):
             return "Malformed JPEG: \(reason)"
+        case .malformedHEIF(let reason):
+            return "Malformed HEIF: \(reason)"
         case .unsupportedAppIconSource(let asset, let filename):
             return "AppIcon '\(asset)' source file '\(filename)' is not a PNG; only .png is supported for app icons"
         case .svgDimensionsMissing(let asset, let filename):

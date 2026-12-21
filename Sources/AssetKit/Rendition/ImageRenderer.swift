@@ -54,6 +54,15 @@ enum ImageRenderer {
                     filename: filename
                 )
                 out.append(contentsOf: try JPEGSource.renditions(bytes: bytes, context: ctx))
+            case .heif:
+                let ctx = HEIFSource.Context(
+                    assetName: set.name,
+                    idiom: image.idiom,
+                    scale: image.scale,
+                    appearance: appearance,
+                    filename: filename
+                )
+                out.append(try HEIFSource.rendition(bytes: bytes, context: ctx))
             }
         }
         return out

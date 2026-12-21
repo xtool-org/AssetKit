@@ -3,7 +3,7 @@ import Testing
 @testable import AssetKit
 
 /// `risk-key-packing`: rendition key encode/decode round-trip across the
-/// KEYFORMAT attribute space CoreUI 970 expects. The 10-token, 20-byte key
+/// KEYFORMAT attribute space CoreUI 970 expects. The 11-token, 22-byte key
 /// matches actool's output verbatim — see `KeyFormat.swift`.
 @Suite("RenditionKey round-trip")
 struct RenditionKeyTests {
@@ -31,7 +31,7 @@ struct RenditionKeyTests {
                                 part: 220
                             )
                             let data = key.encode()
-                            #expect(data.count == 20)
+                            #expect(data.count == 22)
                             let decoded = RenditionKey.decode(data)
                             #expect(decoded == key)
                         }
@@ -50,16 +50,17 @@ struct RenditionKeyTests {
             idiom: 0x0807,
             subtype: 0x0a09,
             dimension2: 0x0c0b,
-            displayGamut: 0x0e0d,
-            identifier: 0x100f,
-            element: 0x1211,
-            part: 0x1413
+            deploymentTarget: 0x0e0d,
+            displayGamut: 0x100f,
+            identifier: 0x1211,
+            element: 0x1413,
+            part: 0x1615
         )
         let bytes = [UInt8](key.encode())
         #expect(bytes == [
             0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
             0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
-            0x11, 0x12, 0x13, 0x14,
+            0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
         ])
     }
 

@@ -13,7 +13,7 @@ enum CSIWriter {
             .bitmapDescriptor(width: body.width, height: body.height),
             .destRect(width: body.width, height: body.height),
             .sliceScale,
-            .bitmapFlag,
+            .orientation(1),
             .bytesPerRow(width: body.width),
         ])
         let payload = MLECBody.encode(width: body.width, height: body.height, pixelsBGRA: body.pixelsBGRA)
@@ -51,7 +51,7 @@ enum CSIWriter {
         return header + tvl + payload
     }
 
-    /// Preserved-source rendition for `.svg` and `.jpg`. The CSI header is
+    /// Preserved-source rendition for `.svg`, `.jpg` and `.heic`. The CSI header is
     /// the same shape as for bitmaps (184 bytes) but several fields encode
     /// "not a decoded bitmap": dimensions, scaleFactor (for SVG), and
     /// colorSpace are all zero. The body is a DWAR envelope wrapping the
@@ -72,9 +72,9 @@ enum CSIWriter {
             // generic-image bitmap category (bit 4) in the reference output.
             renditionFlags = 0x04
             // Trimmed TVL for vector renditions: only slice/scale and the
-            // bitmap-count flag. Width, height, and bytes-per-row are not
+            // orientation. Width, height, and bytes-per-row are not
             // meaningful for a scale-free vector source.
-            tvl = CSITVL.encode([.sliceScale, .bitmapFlag])
+            tvl = CSITVL.encode([.sliceScale, .orientation(1)])
             envelope = DWAREnvelope.encode(flags: 1, payload: LZFSE.encode([UInt8](body.sourceData)))
         case .jpeg(let width, let height):
             layout = .bitmapIcon
@@ -90,7 +90,21 @@ enum CSIWriter {
                 .bitmapDescriptor(width: width, height: height),
                 .destRect(width: width, height: height),
                 .sliceScale,
-                .bitmapFlag,
+                .orientation(1),
+            ])
+            envelope = DWAREnvelope.encode(flags: 0, payload: [UInt8](body.sourceData))
+        case .heif(let width, let height, let orientation):
+            // Laid out like JPG, plus the image's orientation, as actool 27.3
+            // does. actool re-muxes the HEIF container; we keep the original,
+            // which CoreUI's decoder reads the same way.
+            layout = .bitmapIcon
+            pixelFormat = CSIHeader.pixelFormatHEIF
+            renditionFlags = 0x10
+            tvl = CSITVL.encode([
+                .bitmapDescriptor(width: width, height: height),
+                .destRect(width: width, height: height),
+                .sliceScale,
+                .orientation(orientation),
             ])
             envelope = DWAREnvelope.encode(flags: 0, payload: [UInt8](body.sourceData))
         }
@@ -116,7 +130,7 @@ enum CSIWriter {
     /// color space all zero, a TVL of 1004 (zeros) and 1006 (1), then a COLR
     /// record.
     static func color(name: String, body: ColorBody) -> Data {
-        let tvl = CSITVL.encode([.colorSlice, .bitmapFlag])
+        let tvl = CSITVL.encode([.colorSlice, .orientation(1)])
         let payload = colorBody(body: body)
         let header = CSIHeader.encode(
             renditionFlags: 0,

@@ -4,16 +4,18 @@ import Testing
 
 @Suite("KEYFORMAT")
 struct KeyFormatTests {
-    @Test("Lists dimension2 and displayGamut only when a rendition uses them, like actool 27.3")
+    @Test("Lists dimension2, deploymentTarget and displayGamut only when a rendition uses them, like actool 27.3")
     func perCatalog() {
         let color = RenditionKey(scale: 1, identifier: 1, element: 85, part: 217)
         let icon = RenditionKey(scale: 2, idiom: 1, dimension2: 4, identifier: 2, element: 85, part: 220)
         let p3 = RenditionKey(scale: 1, displayGamut: 1, identifier: 1, element: 85, part: 217)
+        let heif = RenditionKey(scale: 1, deploymentTarget: 2, identifier: 3, element: 85, part: 181)
         let base: [AttributeID] = [.appearance, .localization, .scale, .idiom, .subtype, .identifier, .element, .part]
         #expect(keyFormat(for: [color]) == base)
-        #expect(keyFormat(for: [color, icon]) == v1KeyFormat.filter { $0 != .displayGamut })
-        #expect(keyFormat(for: [color, p3]) == v1KeyFormat.filter { $0 != .dimension2 })
-        #expect(keyFormat(for: [icon, p3]) == v1KeyFormat)
+        #expect(keyFormat(for: [color, icon]) == v1KeyFormat.filter { ![.deploymentTarget, .displayGamut].contains($0) })
+        #expect(keyFormat(for: [color, p3]) == v1KeyFormat.filter { ![.dimension2, .deploymentTarget].contains($0) })
+        #expect(keyFormat(for: [color, heif]) == v1KeyFormat.filter { ![.dimension2, .displayGamut].contains($0) })
+        #expect(keyFormat(for: [icon, p3, heif]) == v1KeyFormat)
     }
 
     @Test("Keys pack one token per attribute of the catalog's format")

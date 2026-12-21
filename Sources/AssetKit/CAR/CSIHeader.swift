@@ -26,6 +26,9 @@ enum CSIHeader {
     /// renditions; CoreUI dispatches on this constant to invoke its SVG
     /// renderer on the DWAR-wrapped body.
     static let pixelFormatSVG: UInt32 = 0x53564720
+    /// `pixelFormat` = 'HEIF' as an LE multi-char constant. Produces file
+    /// bytes F,I,E,H. Used for preserved-source HEIF renditions.
+    static let pixelFormatHEIF: UInt32 = 0x48454946
 
     /// Layout types observed in the reference. The names are derived from
     /// CoreUI symbol names where known.

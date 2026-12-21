@@ -5,8 +5,8 @@ import Foundation
 /// Encoded as a sequence of little-endian `UInt16` tokens, one per attribute,
 /// in the order declared by the catalog's `KEYFORMAT` (see `keyFormat(for:)`).
 /// The pair `(attributeID, attributeValue)` is implicit: the position in the
-/// tuple selects which attribute the token belongs to. That is 16 to 20 bytes
-/// (8 to 10 u16 tokens).
+/// tuple selects which attribute the token belongs to. That is 16 to 22 bytes
+/// (8 to 11 u16 tokens).
 struct RenditionKey: Hashable, Sendable {
     var appearance: UInt16
     var localization: UInt16
@@ -14,6 +14,9 @@ struct RenditionKey: Hashable, Sendable {
     var idiom: UInt16
     var subtype: UInt16
     var dimension2: UInt16
+    /// The oldest OS release a rendition is for, as a ``DeploymentTarget``.
+    /// 0 for renditions any release can use.
+    var deploymentTarget: UInt16
     var displayGamut: UInt16
     var identifier: UInt16
     var element: UInt16
@@ -25,6 +28,14 @@ struct RenditionKey: Hashable, Sendable {
         /// Element used by `.image`, `.appIcon` and `.color` renditions. The
         /// category is differentiated by `Part` below.
         case bitmap = 85
+    }
+
+    /// Values of the deploymentTarget attribute, which `assetutil` shows as
+    /// the year of the OS release (actool 27.3 writes 2 for "2017", the iOS 11
+    /// generation, and 5 for "2019").
+    enum DeploymentTarget: UInt16 {
+        /// HEIF images, which CoreUI can't decode before iOS 11.
+        case release2017 = 2
     }
 
     /// CoreUI part IDs that v1 emits.
@@ -47,6 +58,7 @@ struct RenditionKey: Hashable, Sendable {
         self.scale = rendition.scale?.rawValueByte ?? 0
         self.idiom = rendition.idiom.rawValueByte
         self.subtype = 0
+        self.deploymentTarget = 0
         self.displayGamut = rendition.gamut == .displayP3 ? 1 : 0
         self.identifier = UInt16(FacetKeys.nameHash(rendition.name) & 0xFFFF)
         switch rendition.body {
@@ -82,6 +94,10 @@ struct RenditionKey: Hashable, Sendable {
                 // decodes the JPG body itself at runtime and returns the
                 // resulting bitmap from UIImage(named:).
                 self.part = Part.image.rawValue
+            case .heif:
+                // Like JPEG, but CoreUI can only decode HEIF from iOS 11.
+                self.part = Part.image.rawValue
+                self.deploymentTarget = DeploymentTarget.release2017.rawValue
             }
         }
     }
@@ -93,6 +109,7 @@ struct RenditionKey: Hashable, Sendable {
         idiom: UInt16 = 0,
         subtype: UInt16 = 0,
         dimension2: UInt16 = 0,
+        deploymentTarget: UInt16 = 0,
         displayGamut: UInt16 = 0,
         identifier: UInt16 = 0,
         element: UInt16 = 0,
@@ -104,6 +121,7 @@ struct RenditionKey: Hashable, Sendable {
         self.idiom = idiom
         self.subtype = subtype
         self.dimension2 = dimension2
+        self.deploymentTarget = deploymentTarget
         self.displayGamut = displayGamut
         self.identifier = identifier
         self.element = element
@@ -118,6 +136,7 @@ struct RenditionKey: Hashable, Sendable {
         case .idiom: return idiom
         case .subtype: return subtype
         case .dimension2: return dimension2
+        case .deploymentTarget: return deploymentTarget
         case .displayGamut: return displayGamut
         case .identifier: return identifier
         case .element: return element
@@ -136,7 +155,7 @@ struct RenditionKey: Hashable, Sendable {
 
     /// Decodes a key packed in `v1KeyFormat` order.
     static func decode(_ data: Data) -> RenditionKey? {
-        guard data.count == 20 else { return nil }
+        guard data.count == 22 else { return nil }
         func u16(_ offset: Int) -> UInt16 {
             let lo = UInt16(data[data.index(data.startIndex, offsetBy: offset)])
             let hi = UInt16(data[data.index(data.startIndex, offsetBy: offset + 1)])
@@ -149,10 +168,11 @@ struct RenditionKey: Hashable, Sendable {
             idiom: u16(6),
             subtype: u16(8),
             dimension2: u16(10),
-            displayGamut: u16(12),
-            identifier: u16(14),
-            element: u16(16),
-            part: u16(18)
+            deploymentTarget: u16(12),
+            displayGamut: u16(14),
+            identifier: u16(16),
+            element: u16(18),
+            part: u16(20)
         )
     }
 }
