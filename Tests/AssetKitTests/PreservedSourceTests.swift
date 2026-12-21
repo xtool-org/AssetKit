@@ -29,11 +29,10 @@ struct PreservedSourceTests {
     @Test("JPG preserved-source rendition matches the reference byte-for-byte")
     func jpgMatchesReference() throws {
         let sourceData = try loadFixture("Jpg.imageset/Jpg@2x.jpg")
-        let dims = try JPEGSource.Dimensions.read(sourceData)
-        #expect(dims.width == 120, "fixture JPEG width should be 120")
-        #expect(dims.height == 120, "fixture JPEG height should be 120")
+        let info = try JPEGSource.Info.read(sourceData)
+        #expect(info == JPEGSource.Info(width: 120, height: 120, orientation: 1))
         let body = PreservedSourceBody(
-            format: .jpeg(width: dims.width, height: dims.height),
+            format: .jpeg(width: info.width, height: info.height, orientation: info.orientation),
             sourceData: sourceData,
             renditionName: "Jpg@2x.jpg"
         )

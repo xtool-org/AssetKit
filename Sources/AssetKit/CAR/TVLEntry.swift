@@ -30,8 +30,8 @@ enum TVLEntry {
     case colorSlice
 
     /// Type 1006 (4-byte value): the image's EXIF orientation, 1 when it's
-    /// upright. actool 27.3 writes 6 for a HEIF image rotated a quarter turn
-    /// clockwise, and 1 for everything that can't be rotated.
+    /// upright. actool 27.3 writes it for PNG, JPEG and HEIF images, and 1
+    /// for everything that can't be rotated.
     case orientation(UInt32)
 
     /// Type 1007 (4-byte value): bytes per row, aligned up to 16. Caller

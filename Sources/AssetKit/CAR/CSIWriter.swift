@@ -13,7 +13,7 @@ enum CSIWriter {
             .bitmapDescriptor(width: body.width, height: body.height),
             .destRect(width: body.width, height: body.height),
             .sliceScale,
-            .orientation(1),
+            .orientation(body.orientation),
             .bytesPerRow(width: body.width),
         ])
         let payload = MLECBody.encode(width: body.width, height: body.height, pixelsBGRA: body.pixelsBGRA)
@@ -76,7 +76,7 @@ enum CSIWriter {
             // meaningful for a scale-free vector source.
             tvl = CSITVL.encode([.sliceScale, .orientation(1)])
             envelope = DWAREnvelope.encode(flags: 1, payload: LZFSE.encode([UInt8](body.sourceData)))
-        case .jpeg(let width, let height):
+        case .jpeg(let width, let height, let orientation):
             layout = .bitmapIcon
             pixelFormat = CSIHeader.pixelFormatJPEG
             // Same bit as generic-image bitmap; JPEG lives in the bitmap
@@ -90,12 +90,11 @@ enum CSIWriter {
                 .bitmapDescriptor(width: width, height: height),
                 .destRect(width: width, height: height),
                 .sliceScale,
-                .orientation(1),
+                .orientation(orientation),
             ])
             envelope = DWAREnvelope.encode(flags: 0, payload: [UInt8](body.sourceData))
         case .heif(let width, let height, let orientation):
-            // Laid out like JPG, plus the image's orientation, as actool 27.3
-            // does. actool re-muxes the HEIF container; we keep the original,
+            // Laid out like JPG, as actool 27.3 does. actool re-muxes the HEIF container; we keep the original,
             // which CoreUI's decoder reads the same way.
             layout = .bitmapIcon
             pixelFormat = CSIHeader.pixelFormatHEIF

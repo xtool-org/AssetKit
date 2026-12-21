@@ -115,7 +115,7 @@ struct RenditionKeyTests {
             appearance: 0,
             gamut: nil,
             body: .preservedSource(PreservedSourceBody(
-                format: .jpeg(width: 120, height: 120),
+                format: .jpeg(width: 120, height: 120, orientation: 1),
                 sourceData: Data([0xFF, 0xD8]),
                 renditionName: "Jpg@2x.jpg"
             ))

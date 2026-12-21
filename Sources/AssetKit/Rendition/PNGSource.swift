@@ -42,9 +42,26 @@ enum PNGSource {
                 pixelsBGRA: bgra,
                 colorSpaceID: context.gamut.colorSpaceID,
                 kind: context.kind,
+                orientation: exifOrientation(bytes),
                 renditionName: context.filename
             ))
         )]
+    }
+
+    /// The orientation in the file's `eXIf` chunk, or 1 without one.
+    static func exifOrientation(_ data: Data) -> UInt32 {
+        let bytes = [UInt8](data)
+        var offset = 8 // the PNG signature
+        while offset + 12 <= bytes.count {
+            let length = bytes[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+            let type = String(decoding: bytes[offset + 4..<offset + 8], as: UTF8.self)
+            let end = offset + 8 + length
+            guard end + 4 <= bytes.count else { break }
+            if type == "eXIf" { return EXIFOrientation.read(tiff: bytes[(offset + 8)..<end]) }
+            if type == "IEND" { break }
+            offset = end + 4 // past the CRC
+        }
+        return 1
     }
 
     /// Decode PNG bytes to BGRA-premultiplied pixels. Shared with SVGSource's

@@ -45,6 +45,9 @@ struct BitmapBody: Sendable {
     /// 1...6 for 20, 29, 40, 60, 76 and 83.5 points, 8 for the 1024-point store icon.
     /// Matches an actool-built catalog; unused for other kinds.
     var iconIndex: UInt16 = 1
+    /// The EXIF orientation UIKit applies when drawing (1 for upright). The
+    /// pixels are stored as the source file has them.
+    var orientation: UInt32 = 1
     /// The source filename (e.g. "icon@2x.png"). Stored in the CSI header's
     /// 128-char name field; actool uses the filename here, not the asset name.
     var renditionName: String
@@ -74,9 +77,10 @@ struct PreservedSourceBody: Sendable {
     /// without dimensions.
     enum Format: Sendable {
         case svg
-        case jpeg(width: UInt32, height: UInt32)
-        /// `width` and `height` are the primary image's stored size, before
-        /// `orientation` (EXIF-style, 1 for upright) is applied.
+        /// `width` and `height` are the stored size, before `orientation`
+        /// (EXIF-style, 1 for upright) is applied.
+        case jpeg(width: UInt32, height: UInt32, orientation: UInt32)
+        /// As for JPEG, for the primary image.
         case heif(width: UInt32, height: UInt32, orientation: UInt32)
     }
 
