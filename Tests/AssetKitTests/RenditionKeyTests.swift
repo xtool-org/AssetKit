@@ -95,7 +95,7 @@ struct RenditionKeyTests {
                 renditionName: "Svg.svg"
             ))
         )
-        let key = RenditionKey(rendition: rendition)
+        let key = RenditionKey(rendition: rendition, identifier: 7)
         // Reference Assets.car: SVG vector source rendition sits under
         // (scale=1, element=85, part=42). Drifting either value here orphans
         // the rendition from CoreUI's lookup tree — silently, because the
@@ -120,7 +120,7 @@ struct RenditionKeyTests {
                 renditionName: "Jpg@2x.jpg"
             ))
         )
-        let key = RenditionKey(rendition: rendition)
+        let key = RenditionKey(rendition: rendition, identifier: 7)
         // Reference Assets.car: JPG renditions share the generic-image
         // category with PNGs — same element/part as a PNG imageset entry.
         // Only the CSI body encoding differs.
@@ -144,18 +144,7 @@ struct RenditionKeyTests {
         """
         let contents = try JSONDecoder().decode(ColorSetContents.self, from: Data(json.utf8))
         let set = LoadedColorSet(name: "Gamut", directory: URL(fileURLWithPath: "/"), contents: contents)
-        let keys = try ColorRenderer.renditions(for: set).map(RenditionKey.init(rendition:))
+        let keys = try ColorRenderer.renditions(for: set).map { RenditionKey(rendition: $0, identifier: 7) }
         #expect(keys.map(\.displayGamut) == [0, 0, 1])
-    }
-
-    @Test("nameHash is stable across calls for the same name")
-    func nameHashStable() {
-        // CoreUI only requires the identifier to match across our own FACETKEYS
-        // and RENDITIONS trees in the same .car; the exact algorithm doesn't
-        // need to match actool. We use CRC32-IEEE so the value is reproducible.
-        let a = FacetKeys.nameHash("AppIcon")
-        let b = FacetKeys.nameHash("AppIcon")
-        #expect(a == b)
-        #expect(FacetKeys.nameHash("AppIcon") != FacetKeys.nameHash("Accent"))
     }
 }

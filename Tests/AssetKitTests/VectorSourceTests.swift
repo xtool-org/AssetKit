@@ -148,7 +148,7 @@ struct VectorSourceTests {
         }
 
         init(_ rendition: Rendition) {
-            let key = RenditionKey(rendition: rendition)
+            let key = RenditionKey(rendition: rendition, identifier: 7)
             part = key.part
             scale = key.scale
             flags = rendition.flags.rawValue

@@ -265,7 +265,7 @@ Older Xcode releases (11 through 13 era) converted SVG to PDF internally and sto
 
 The library emits loose PNGs into the bundle root alongside `Assets.car`, named per `CFBundleIconFiles` (e.g. `AppIcon60x60@2x.png`). These are not redundant with the CAR-embedded renditions — they exist because SpringBoard's home-screen icon-render pipeline uses the loose-PNG fallback whenever CoreUI's rendition lookup misses.
 
-This writer's `NameIdentifier` is `CRC32-IEEE(name) & 0xFFFF`, whereas `actool`'s hash function differs. The truncated CRC32 produces a value that matches across this writer's own FACETKEYS and RENDITIONS trees (which is what CoreUI requires for lookup), but doesn't match what SpringBoard would compute for the same asset name. The loose-PNG fallback masks this for app icons.
+This writer's `NameIdentifier` is `CRC32-IEEE(name) & 0xFFFF`, or the next free number if another name in the catalog has the same one. Like actool's, identifiers are unique in a catalog: with a shared one, looking up one asset can return the other. `actool`'s hash function differs. The truncated CRC32 produces a value that matches across this writer's own FACETKEYS and RENDITIONS trees (which is what CoreUI requires for lookup), but doesn't match what SpringBoard would compute for the same asset name. The loose-PNG fallback masks this for app icons.
 
 Imagesets have no such fallback. This is why divergences #4-6 above gate `UIImage(named:)` for image assets — there's no second chance.
 

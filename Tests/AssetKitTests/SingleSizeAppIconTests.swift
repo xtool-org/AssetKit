@@ -22,7 +22,7 @@ struct SingleSizeAppIconTests {
             files: AppIconPlistEmitter.emit(appIcon).iconFiles
         )
         #expect(renditions.count == 18)
-        #expect(Set(renditions.map { RenditionKey(rendition: $0).encode() }).count == renditions.count)
+        #expect(Set(renditions.map { RenditionKey(rendition: $0, identifier: 7).encode() }).count == renditions.count)
 
         let bundle = try #require(result.appIconBundle)
         #expect(bundle.primaryIconName == "AppIcon")

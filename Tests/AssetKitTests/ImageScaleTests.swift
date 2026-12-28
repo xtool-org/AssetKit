@@ -21,6 +21,6 @@ struct ImageScaleTests {
         let contents = try JSONDecoder().decode(ImageSetContents.self, from: Data(json.utf8))
         let set = LoadedImageSet(name: "Icon", directory: url.deletingLastPathComponent(), contents: contents)
         let renditions = try await ImageRenderer.renditions(for: set, svgRasterizer: StubSVGRasterizer())
-        #expect(renditions.map { RenditionKey(rendition: $0).scale } == [1])
+        #expect(renditions.map { RenditionKey(rendition: $0, identifier: 7).scale } == [1])
     }
 }

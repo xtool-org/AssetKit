@@ -50,6 +50,7 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case appIconSourceSizeMismatch(asset: String, filename: String, expected: String, actual: String)
     case unsupportedAppIconPlatform(asset: String, platform: String)
     case notADirectory(path: String)
+    case tooManyAssets(count: Int)
     case unsupportedAssetType(String)
     case malformedJPEG(reason: String)
     case malformedHEIF(reason: String)
@@ -90,6 +91,8 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "AppIcon '\(asset)' targets platform '\(platform)'; only ios is supported"
         case .notADirectory(let path):
             return "Expected an .xcassets directory at \(path)"
+        case .tooManyAssets(let count):
+            return "Found \(count) assets, more than the 65535 an Assets.car can hold"
         case .unsupportedAssetType(let name):
             return "Unsupported asset type: \(name)"
         case .malformedJPEG(let reason):

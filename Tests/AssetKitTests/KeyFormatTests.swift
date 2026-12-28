@@ -27,7 +27,7 @@ struct KeyFormatTests {
 
     @Test("A color's FACETKEYS entry carries element 85 and part 217, like actool")
     func colorFacet() {
-        let value = FacetKeys.value(for: "Gray", kind: .color)
+        let value = FacetKeys.value(identifier: 7, kind: .color)
         #expect(value.prefix(16).map { String(format: "%02x", $0) }.joined() == "000000000300010055000200d9001100")
     }
 }

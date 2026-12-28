@@ -18,6 +18,8 @@ import Foundation
 /// resolve correctly. SpringBoard's appicon-render path does NOT depend on
 /// BITMAPKEYS (the home icon still renders via the loose-PNG fallback).
 enum BitmapKeys {
+    /// One asset's descriptor, from the keys of all its renditions. actool
+    /// writes one for every asset, colors included.
     static func descriptor(keys: [RenditionKey], attributes: [AttributeID] = v1KeyFormat) -> Data {
         var w = ByteWriter()
         w.writeLE(UInt32(1))
@@ -36,22 +38,12 @@ enum BitmapKeys {
     }
 
     /// Per-asset BITMAPKEYS entry: `(NameIdentifier, descriptor bytes)`.
-    static func entries(for assets: [(name: String, descriptor: Data)]) -> [BOMTree.InlineKeyEntry] {
+    static func entries(for assets: [(identifier: UInt16, descriptor: Data)]) -> [BOMTree.InlineKeyEntry] {
         return assets.map { asset in
             BOMTree.InlineKeyEntry(
-                key: FacetKeys.nameHash(asset.name) & 0xFFFF,
+                key: UInt32(asset.identifier),
                 value: asset.descriptor
             )
         }
-    }
-
-    /// Derive the BITMAPKEYS descriptor for one asset from its rendition list.
-    /// actool writes one for every asset, colors included.
-    ///
-    /// `renditions` is the per-asset slice -- only the renditions whose
-    /// `name` equals this asset's name. Caller is responsible for the
-    /// grouping; this function does not re-filter.
-    static func descriptor(renditions: [Rendition], attributes: [AttributeID] = v1KeyFormat) -> Data {
-        descriptor(keys: renditions.map(RenditionKey.init(rendition:)), attributes: attributes)
     }
 }
