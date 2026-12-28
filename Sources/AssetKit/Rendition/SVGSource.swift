@@ -44,39 +44,34 @@ enum SVGSource {
 
         // 2. Rasterised bitmap fallbacks at 1x / 2x / 3x. UIImage(named:)
         //    resolves to these. Pixel dimensions = intrinsic SVG size ×
-        //    scale factor; the rasteriser produces PNG bytes at the
-        //    requested size and we decode straight to BGRA via PNGSource.
+        //    scale factor.
         let intrinsic = try Dimensions.read(bytes, asset: context.assetName, filename: context.filename)
         // SVG entries in Contents.json may declare a `scale` field, but
         // the vector-source semantic is scale-free; we always emit at
         // 1x/2x/3x and ignore that field for SVG inputs.
         for scale: Scale in [.x1, .x2, .x3] {
             let factor = UInt32(scale.factor)
-            let (rw, rh, rgba): (UInt32, UInt32, [UInt8])
+            let width = intrinsic.width * factor
+            let height = intrinsic.height * factor
+            func failure(_ reason: String) -> XCAssetCompilerError {
+                .svgRasterizationFailed(asset: context.assetName, filename: context.filename, underlying: reason)
+            }
+            let pixels: [UInt8]
             do {
-                let pngData = try await rasteriser.rasterize(
-                    svgData: bytes,
-                    pixelWidth: intrinsic.width * factor,
-                    pixelHeight: intrinsic.height * factor
-                )
-                // Decode is inside the catch so a rasteriser that returns
-                // garbage (non-PNG bytes, truncated stream) surfaces as
-                // svgRasterizationFailed rather than a raw swift-png error
-                // the user has no context for.
-                (rw, rh, rgba) = try PNGSource.decodeBGRA(pngData)
+                pixels = try await rasteriser.rasterize(svgData: bytes, pixelWidth: width, pixelHeight: height)
             } catch {
-                throw XCAssetCompilerError.svgRasterizationFailed(
-                    asset: context.assetName,
-                    filename: context.filename,
-                    underlying: String(describing: error)
-                )
+                throw failure(String(describing: error))
+            }
+            let expectedCount = Int(width) * Int(height) * 4
+            guard pixels.count == expectedCount else {
+                throw failure("rasteriser returned \(pixels.count) bytes instead of \(expectedCount)")
             }
             out.append(Rendition(
                 name: context.assetName,
                 idiom: context.idiom,
                 scale: scale,
                 appearance: context.appearance,
-                // Hardcoded sRGB: rsvg-convert (and most rasterisers)
+                // Hardcoded sRGB: SVGRasterizer implementations
                 // produce sRGB pixels regardless of the imageset's declared
                 // `display-gamut`. Tagging the bitmap as display-P3 when
                 // the underlying pixels are sRGB would mislead CoreUI's
@@ -84,9 +79,9 @@ enum SVGSource {
                 // that's a rasteriser-level concern handled by injection.
                 gamut: .sRGB,
                 body: .bitmap(BitmapBody(
-                    width: rw,
-                    height: rh,
-                    pixelsBGRA: rgba,
+                    width: width,
+                    height: height,
+                    pixelsBGRA: pixels,
                     colorSpaceID: Gamut.sRGB.colorSpaceID,
                     kind: .image,
                     derivedFromVector: true,

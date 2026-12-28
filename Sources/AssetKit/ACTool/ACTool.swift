@@ -32,7 +32,7 @@ public struct ACTool: Sendable {
     public static let shortBundleVersion = "27.3"
 
     /// Rasteriser used for `.svg` sources.
-    public var svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer()
+    public var svgRasterizer: any SVGRasterizer = ResvgRasterizer()
 
     let options: ACToolOptions
 

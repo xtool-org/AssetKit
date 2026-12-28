@@ -64,9 +64,7 @@ enum PNGSource {
         return 1
     }
 
-    /// Decode PNG bytes to BGRA-premultiplied pixels. Shared with SVGSource's
-    /// rasterised fanout, which feeds PNG bytes returned by the SVG rasteriser
-    /// straight through this path.
+    /// Decode PNG bytes to BGRA-premultiplied pixels.
     static func decodeBGRA(_ bytes: Data) throws -> (UInt32, UInt32, [UInt8]) {
         var blob = MemoryBytestream(bytes: [UInt8](bytes))
         let image = try PNG.Image.decompress(stream: &blob)
