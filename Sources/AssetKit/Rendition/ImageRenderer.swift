@@ -21,12 +21,15 @@ enum ImageRenderer {
             }
             let bytes = try Data(contentsOf: src)
             let appearance = Appearance.keyValue(image.appearances)
+            // Unscaled images other than vectors are for 1x, like actool has
+            // it. CoreUI doesn't find them at scale 0.
+            let scale = image.scale ?? .x1
             switch format {
             case .png:
                 let ctx = PNGSource.Context(
                     assetName: set.name,
                     idiom: image.idiom,
-                    scale: image.scale,
+                    scale: scale,
                     appearance: appearance,
                     gamut: image.displayGamut ?? .sRGB,
                     filename: filename,
@@ -49,7 +52,7 @@ enum ImageRenderer {
                 let ctx = JPEGSource.Context(
                     assetName: set.name,
                     idiom: image.idiom,
-                    scale: image.scale,
+                    scale: scale,
                     appearance: appearance,
                     filename: filename
                 )
@@ -58,7 +61,7 @@ enum ImageRenderer {
                 let ctx = HEIFSource.Context(
                     assetName: set.name,
                     idiom: image.idiom,
-                    scale: image.scale,
+                    scale: scale,
                     appearance: appearance,
                     filename: filename
                 )

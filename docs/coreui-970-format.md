@@ -235,6 +235,7 @@ JPG renditions sit in the generic-image category at every layer above the CSI bo
 - **BITMAPKEYS** descriptors are computed from each asset's renditions the same way for all three source formats (see section 6 above).
 - **RENDITIONS tree key** (per-rendition, 20-byte packed-attribute tuple):
   - PNG, JPG → `(element=85, part=181)`.
+  - PNG, JPG without a scale → `scale=1`. CoreUI's lookups don't find them at `scale=0`.
   - SVG vector → `(element=85, part=42, scale=1)`. The reference packs every SVG vector rendition into the `scale=1` slot of CoreUI's lookup tree regardless of any `@Nx` in the source filename; encoding `scale=0` here orphans the rendition from CoreUI's scale-keyed lookups even though `assetutil --info` still parses the file cleanly.
   - For all source formats, the `appearance` slot still carries dark-mode variants.
 - **APPEARANCEKEYS**: rows emitted on demand — `UIAppearanceAny` always, `UIAppearanceDark` only when at least one rendition declares the dark variant. Each ID is a single `u16 LE`.
