@@ -26,6 +26,11 @@ enum CSIHeader {
     /// renditions; CoreUI dispatches on this constant to invoke its SVG
     /// renderer on the DWAR-wrapped body.
     static let pixelFormatSVG: UInt32 = 0x53564720
+
+    /// `pixelFormat` = 'PDF ' (trailing space) as an LE multi-char constant,
+    /// for PDF renditions.
+    static let pixelFormatPDF: UInt32 = 0x50444620
+
     /// `pixelFormat` = 'HEIF' as an LE multi-char constant. Produces file
     /// bytes F,I,E,H. Used for preserved-source HEIF renditions.
     static let pixelFormatHEIF: UInt32 = 0x48454946
@@ -38,9 +43,9 @@ enum CSIHeader {
         /// pixelFormat selects the decoder, not the layout).
         case bitmapIcon = 12
         case namedColor = 1009
-        /// Used by preserved-source SVG renditions in CoreUI 970. JPG keeps
+        /// Used by SVG and PDF renditions in CoreUI 970. JPG keeps
         /// `bitmapIcon` because JPEG sits inside CoreUI's bitmap-asset
-        /// category; SVG promotes to its own layout because vector
+        /// category; vector files have their own layout because vector
         /// renditions surface a different AssetType to `assetutil`.
         case vector = 9
     }

@@ -45,7 +45,7 @@ struct EXIFOrientationTests {
         }
         #expect(body.orientation == 5)
         #expect(body.width == 4 && body.height == 4)
-        let csi = [UInt8](CSIWriter.bitmap(name: "Rotated", body: body, scaleFactor: 100))
+        let csi = [UInt8](CSIWriter.bitmap(name: "Rotated", body: body, scaleFactor: 100, flags: .automatic))
         let orientationTVL: [UInt8] = [0xEE, 0x03, 0, 0, 4, 0, 0, 0, 5, 0, 0, 0]
         #expect(csi.contains(orientationTVL))
 

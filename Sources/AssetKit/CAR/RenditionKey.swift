@@ -44,10 +44,10 @@ struct RenditionKey: Hashable, Sendable {
         case appIcon = 220
         /// Used by UIImage(named:) for generic `.imageset` assets.
         case image = 181
-        /// Slot for preserved-source vector renditions (SVG). Reference
-        /// `actool` output places the SVG source rendition under this part
-        /// rather than `image`; bitmap variants rasterised from the SVG
-        /// (which `UIImage(named:)` actually returns) live under `image`.
+        /// The vector files (SVG or PDF) of a set with
+        /// `preserves-vector-representation`. Without it they're under
+        /// `image`, at scale 0. The bitmaps rasterised from them, which
+        /// `UIImage(named:)` returns, are always under `image`.
         case vectorSource = 42
         case color = 217
     }
@@ -84,11 +84,8 @@ struct RenditionKey: Hashable, Sendable {
             self.element = Element.bitmap.rawValue
             self.dimension2 = 0
             switch body.format {
-            case .svg:
-                // SVG source renditions occupy the dedicated vector-source
-                // part; bitmap variants rasterised from the SVG (when the
-                // compiler emits them) would use Part.image instead.
-                self.part = Part.vectorSource.rawValue
+            case .vector(_, let preserved):
+                self.part = (preserved ? Part.vectorSource : Part.image).rawValue
             case .jpeg:
                 // JPEG sits in the generic-image lookup category — CoreUI
                 // decodes the JPG body itself at runtime and returns the

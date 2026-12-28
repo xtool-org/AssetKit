@@ -18,7 +18,7 @@ struct HEIFSourceTests {
             sourceData: source,
             renditionName: "Rotated.heic"
         )
-        let encoded = [UInt8](CSIWriter.preservedSource(body: body, scaleFactor: 200))
+        let encoded = [UInt8](CSIWriter.preservedSource(body: body, scaleFactor: 200, flags: .automatic))
         let reference = [UInt8](try Data(contentsOf: fixtures.appendingPathComponent("Reference/Heif.csi-prefix.bin")))
 
         let envelope = [UInt8](DWAREnvelope.encode(flags: 0, payload: [UInt8](source)))

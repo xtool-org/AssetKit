@@ -1,12 +1,12 @@
 import Foundation
 
-/// The encoding of a user-supplied file inside an asset: PNG, SVG, JPG, or HEIF.
+/// The encoding of a user-supplied file inside an asset: PNG, SVG, PDF, JPG, or HEIF.
 ///
 /// Distinct from **asset category** (an `(element, part)` pair CoreUI
 /// attaches to the rendition key) and from **rendition body kind** (how
 /// bytes are encoded in `Assets.car`). One source format can fan out to
-/// several renditions of different bodies: an SVG source produces one
-/// preserved-source rendition plus three bitmap renditions.
+/// several renditions of different bodies: an SVG or PDF source produces
+/// preserved-source and bitmap renditions (see ``VectorSource``).
 ///
 /// The set is closed because CoreUI dispatches on a fixed list of source
 /// formats; adding a new one requires more than a code-side adapter (CSI
@@ -15,6 +15,7 @@ import Foundation
 enum SourceFormat {
     case png
     case svg
+    case pdf
     case jpeg
     case heif
 
@@ -22,6 +23,7 @@ enum SourceFormat {
         switch (filename as NSString).pathExtension.lowercased() {
         case "png": return .png
         case "svg": return .svg
+        case "pdf": return .pdf
         case "jpg", "jpeg": return .jpeg
         case "heic", "heif": return .heif
         default: return nil

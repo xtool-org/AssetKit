@@ -75,20 +75,20 @@ struct CARWriter: Sendable {
         switch rendition.body {
         case .bitmap(let body):
             let scaleFactor = UInt32(rendition.scale?.factor ?? 1) * 100
-            return CSIWriter.bitmap(name: rendition.name, body: body, scaleFactor: scaleFactor)
+            return CSIWriter.bitmap(name: rendition.name, body: body, scaleFactor: scaleFactor, flags: rendition.flags)
         case .color(let body):
             return CSIWriter.color(name: rendition.name, body: body)
         case .preservedSource(let body):
-            // SVG renditions are scale-free; the reference leaves
+            // Vector files are scale-free; the reference leaves
             // scaleFactor=0 for them. JPGs and HEIFs respect the @Nx suffix
             // the same way PNGs do.
             let scaleFactor: UInt32 = {
                 switch body.format {
-                case .svg: return 0
+                case .vector: return 0
                 case .jpeg, .heif: return UInt32(rendition.scale?.factor ?? 1) * 100
                 }
             }()
-            return CSIWriter.preservedSource(body: body, scaleFactor: scaleFactor)
+            return CSIWriter.preservedSource(body: body, scaleFactor: scaleFactor, flags: rendition.flags)
         }
     }
 }

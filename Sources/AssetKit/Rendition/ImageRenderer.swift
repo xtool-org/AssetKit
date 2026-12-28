@@ -1,7 +1,7 @@
 import Foundation
 
 /// Dispatches each source file in an asset to the matching source-format
-/// handler (`PNGSource`, `SVGSource`, `JPEGSource`). Owns filesystem I/O,
+/// handler (`PNGSource`, `VectorSource`, `JPEGSource`, `HEIFSource`). Owns filesystem I/O,
 /// missing-file detection, and the imageset / appiconset iteration; the
 /// handlers own per-format rendition construction.
 enum ImageRenderer {
@@ -9,7 +9,12 @@ enum ImageRenderer {
         for set: LoadedImageSet,
         svgRasterizer: any SVGRasterizer
     ) async throws -> [Rendition] {
+        let properties = set.contents.properties
+        let preservesVector = properties?.preservesVectorRepresentation == true
         var out: [Rendition] = []
+        // Vector files depend on the variant's other files, so they come last.
+        var vectors: [(variant: VectorSource.Variant, files: [VectorSource.File])] = []
+        var otherScales: [VectorSource.Variant: Set<Scale>] = [:]
         for image in set.contents.images {
             guard let filename = image.filename, !filename.isEmpty else { continue }
             let src = set.directory.appendingPathComponent(filename)
@@ -21,9 +26,26 @@ enum ImageRenderer {
             }
             let bytes = try Data(contentsOf: src)
             let appearance = Appearance.keyValue(image.appearances)
+            let variant = VectorSource.Variant(
+                idiom: image.idiom,
+                appearance: appearance,
+                gamut: image.displayGamut ?? .sRGB
+            )
             // Unscaled images other than vectors are for 1x, like actool has
             // it. CoreUI doesn't find them at scale 0.
             let scale = image.scale ?? .x1
+            func addVector(_ format: VectorFormat) {
+                let file = VectorSource.File(format: format, data: bytes, filename: filename, scale: image.scale)
+                if let index = vectors.firstIndex(where: { $0.variant == variant }) {
+                    vectors[index].files.append(file)
+                } else {
+                    vectors.append((variant, [file]))
+                }
+            }
+            switch format {
+            case .svg, .pdf: break
+            case .png, .jpeg, .heif: otherScales[variant, default: []].insert(scale)
+            }
             switch format {
             case .png:
                 let ctx = PNGSource.Context(
@@ -31,23 +53,15 @@ enum ImageRenderer {
                     idiom: image.idiom,
                     scale: scale,
                     appearance: appearance,
-                    gamut: image.displayGamut ?? .sRGB,
+                    gamut: variant.gamut,
                     filename: filename,
                     kind: .image
                 )
                 out.append(contentsOf: try PNGSource.renditions(bytes: bytes, context: ctx))
             case .svg:
-                let ctx = SVGSource.Context(
-                    assetName: set.name,
-                    idiom: image.idiom,
-                    appearance: appearance,
-                    filename: filename
-                )
-                out.append(contentsOf: try await SVGSource.renditions(
-                    bytes: bytes,
-                    context: ctx,
-                    rasteriser: svgRasterizer
-                ))
+                addVector(.svg)
+            case .pdf:
+                addVector(.pdf)
             case .jpeg:
                 let ctx = JPEGSource.Context(
                     assetName: set.name,
@@ -67,6 +81,26 @@ enum ImageRenderer {
                 )
                 out.append(try HEIFSource.rendition(bytes: bytes, context: ctx))
             }
+        }
+        for (variant, files) in vectors {
+            out += try await VectorSource.renditions(
+                asset: set.name,
+                variant: variant,
+                files: files,
+                otherScales: otherScales[variant] ?? [],
+                preserved: preservesVector,
+                svgRasterizer: svgRasterizer
+            )
+        }
+
+        var flags: RenditionFlags = preservesVector ? .preservesVector : []
+        switch properties?.templateRenderingIntent {
+        case "template": flags.insert(.template)
+        case "original": break
+        default: flags.insert(.automatic)
+        }
+        for i in out.indices where !out[i].isVectorFile {
+            out[i].flags.formUnion(flags)
         }
         return out
     }

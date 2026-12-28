@@ -19,7 +19,7 @@ struct SVGRasterFanoutTests {
             if case .preservedSource = $0.body { return true } else { return false }
         }
         #expect(vector.count == 1)
-        #expect(vector.first?.scale == .x1, "vector source rendition packs into the scale=1 slot per ADR 0002")
+        #expect(vector.count == 1 && vector[0].scale == nil, "the fixture doesn't preserve its vector, so the file is at scale 0")
 
         let bitmaps = svgRenditions.filter {
             if case .bitmap = $0.body { return true } else { return false }

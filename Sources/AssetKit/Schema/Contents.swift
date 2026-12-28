@@ -52,7 +52,7 @@ extension KeyedDecodingContainer {
     }
 }
 
-enum Scale: String, Codable, Sendable, Hashable {
+enum Scale: String, Codable, Sendable, Hashable, CaseIterable {
     case x1 = "1x"
     case x2 = "2x"
     case x3 = "3x"
@@ -145,11 +145,22 @@ struct ImageSetContents: Codable, Sendable {
             case displayGamut = "display-gamut"
         }
     }
+    struct Properties: Codable, Sendable {
+        var preservesVectorRepresentation: Bool?
+        /// `template` or `original`. Anything else leaves it to the system.
+        var templateRenderingIntent: String?
+
+        enum CodingKeys: String, CodingKey {
+            case preservesVectorRepresentation = "preserves-vector-representation"
+            case templateRenderingIntent = "template-rendering-intent"
+        }
+    }
     var images: [Image]
     var info: CatalogContents.Info
+    var properties: Properties?
 
     enum CodingKeys: String, CodingKey {
-        case images, info
+        case images, info, properties
     }
 }
 
@@ -158,6 +169,7 @@ extension ImageSetContents {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         images = try c.decodeIOSEntries(Image.self, forKey: .images)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
+        properties = try c.decodeIfPresent(Properties.self, forKey: .properties)
     }
 }
 

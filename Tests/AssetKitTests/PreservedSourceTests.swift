@@ -17,13 +17,29 @@ struct PreservedSourceTests {
     @Test("SVG preserved-source rendition matches the reference byte-for-byte")
     func svgMatchesReference() throws {
         let body = PreservedSourceBody(
-            format: .svg,
+            format: .vector(.svg, preserved: true),
             sourceData: try loadFixture("Svg.imageset/Svg.svg"),
             renditionName: "Svg.svg"
         )
-        let encoded = CSIWriter.preservedSource(body: body, scaleFactor: 0)
+        let encoded = CSIWriter.preservedSource(body: body, scaleFactor: 0, flags: .vector)
         let reference = try loadReference("Svg.csi.bin")
         try expectEqual(encoded, reference, label: "SVG")
+    }
+
+    /// `Fixtures/Reference/Pdf.csi-prefix.bin` is the CSI header and TVL
+    /// actool 27.3 wrote for a PDF. actool rewrites the PDF itself, so the
+    /// payload (and the header's length field) differ.
+    @Test("PDF rendition matches the reference header and TVL")
+    func pdfMatchesReference() throws {
+        let source = Data("%PDF-1.4".utf8)
+        let body = PreservedSourceBody(
+            format: .vector(.pdf, preserved: false), sourceData: source, renditionName: "a.pdf"
+        )
+        let encoded = [UInt8](CSIWriter.preservedSource(body: body, scaleFactor: 0, flags: .vector))
+        let reference = [UInt8](try loadReference("Pdf.csi-prefix.bin"))
+        #expect(encoded[..<180] == reference[..<180])
+        #expect(encoded[184..<reference.count] == reference[184...])
+        #expect(encoded[reference.count...] == [UInt8](DWAREnvelope.encode(flags: 0, payload: [UInt8](source)))[...])
     }
 
     @Test("JPG preserved-source rendition matches the reference byte-for-byte")
@@ -36,7 +52,7 @@ struct PreservedSourceTests {
             sourceData: sourceData,
             renditionName: "Jpg@2x.jpg"
         )
-        let encoded = CSIWriter.preservedSource(body: body, scaleFactor: 200)
+        let encoded = CSIWriter.preservedSource(body: body, scaleFactor: 200, flags: .automatic)
         let reference = try loadReference("Jpg.csi.bin")
         try expectEqual(encoded, reference, label: "JPG")
     }
