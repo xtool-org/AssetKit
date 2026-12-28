@@ -8,8 +8,14 @@ import Foundation
 /// - Each node block: header of `isLeaf u16`, `count u16`, `forwardLink u32`,
 ///   `backwardLink u32`, followed by `count` entries of `{ valueBlockID u32, keyBlockID u32 }`.
 ///
-/// For v1 catalogs we expect to write small trees that fit in a single leaf,
-/// so this writer emits exactly one leaf node.
+/// Entries that don't fit in one block are split across several leaves, linked
+/// in order, under a root node. The root's entries are `{ childBlockID u32,
+/// keyBlockID u32 }`, where the key is the last one in that child, and one
+/// more child ID after them for the last leaf. CoreUI aborts on opening a
+/// catalog with a leaf that has more entries than its block size allows.
+///
+/// Two levels hold 260,000 entries at the usual block size, so there's no
+/// support for more.
 struct BOMTree {
     struct Entry {
         var key: Data
@@ -50,42 +56,28 @@ struct BOMTree {
             keyBlockIDs.append(bom.addBlock(entry.key))
         }
 
-        // Leaf node block, padded to blockSize. macOS 26.4+'s assetutil reads
-        // the leaf as a `blockSize`-sized stream and faults with
-        // `BOMStreamGetDataPointer buffer overflow` if the underlying block is
-        // shorter; older assetutil silently tolerated a short leaf.
-        let blockSize: UInt32 = 4096
-        var leaf = ByteWriter()
-        leaf.writeBE(UInt16(1))                     // isLeaf
-        leaf.writeBE(UInt16(sorted.count))          // count
-        leaf.writeBE(UInt32(0))                     // forwardLink
-        leaf.writeBE(UInt32(0))                     // backwardLink
-        for i in 0..<sorted.count {
-            leaf.writeBE(valueBlockIDs[i])
-            leaf.writeBE(keyBlockIDs[i])
-        }
-        // BOM trees whose keys all have the same length store them inline:
-        // the header gives that length and actool follows the leaf entries
-        // with 4 zero bytes and a copy of every key, sizing the leaf
-        // blockSize + the total key length. With keys of different lengths
-        // (image names in FACETKEYS, appearance names), the header says
-        // 0xFFFFFFFF and the leaf has no copy. App Store Connect reads keys
-        // through this copy when the length is fixed: without it, or with a
-        // fixed length on keys that differ, it reports the app icon as
-        // missing (ITMS-90022, 90023, 91111).
+        // BOM trees whose keys all have the same length store them inline too:
+        // the header gives that length and the nodes hold a copy of their
+        // keys (see `node`). With keys of different lengths (image names in
+        // FACETKEYS, appearance names), the header says 0xFFFFFFFF and there
+        // is no copy. App Store Connect reads keys through this copy when the
+        // length is fixed: without it, or with a fixed length on keys that
+        // differ, it reports the app icon as missing (ITMS-90022, 90023,
+        // 91111).
         let keyLengths = Set(sorted.map(\.key.count))
         let fixedKeyLength: Int? = keyLengths.count == 1 ? keyLengths.first : nil
-        if fixedKeyLength != nil {
-            leaf.writeZeros(4)
-            for entry in sorted {
-                leaf.write(entry.key)
-            }
-        }
-        let leafSize = Int(blockSize) + (fixedKeyLength != nil ? sorted.reduce(0) { $0 + $1.key.count } : 0)
-        if leaf.offset < leafSize {
-            leaf.writeZeros(leafSize - leaf.offset)
-        }
-        let leafID = bom.addBlock(leaf.data)
+        let blockSize: UInt32 = 4096
+        let rootID = insertNodes(
+            into: &bom,
+            entries: sorted.indices.map { i in
+                NodeEntry(
+                    pointer: valueBlockIDs[i],
+                    key: keyBlockIDs[i],
+                    inlineKey: fixedKeyLength != nil ? sorted[i].key : nil
+                )
+            },
+            blockSize: Int(blockSize)
+        )
 
         // Tree header block, 29 bytes like actool's. After the fixed fields
         // actool writes the key length as a big-endian u32 when all keys
@@ -97,7 +89,7 @@ struct BOMTree {
         var header = ByteWriter()
         header.writeBE(treeMagic)
         header.writeBE(UInt32(1))                   // version
-        header.writeBE(leafID)                      // childBlockID
+        header.writeBE(rootID)                      // childBlockID
         header.writeBE(blockSize)
         header.writeBE(UInt32(sorted.count))        // pathCount
         header.write(byte: 0)                       // isPathInternal
@@ -124,31 +116,102 @@ struct BOMTree {
             valueBlockIDs.append(bom.addBlock(entry.value))
         }
 
-        // Leaf node block, padded to blockSize.
-        var leaf = ByteWriter()
-        leaf.writeBE(UInt16(1))                     // isLeaf
-        leaf.writeBE(UInt16(sorted.count))          // count
-        leaf.writeBE(UInt32(0))                     // forwardLink
-        leaf.writeBE(UInt32(0))                     // backwardLink
-        for i in 0..<sorted.count {
-            leaf.writeBE(valueBlockIDs[i])
-            leaf.writeBE(sorted[i].key)             // inline key value
-        }
-        if leaf.offset < Int(blockSize) {
-            leaf.writeZeros(Int(blockSize) - leaf.offset)
-        }
-        let leafID = bom.addBlock(leaf.data)
+        let rootID = insertNodes(
+            into: &bom,
+            entries: zip(valueBlockIDs, sorted).map { NodeEntry(pointer: $0, key: $1.key) },
+            blockSize: Int(blockSize)
+        )
 
         // Tree header block (29 bytes including 8 trailing reserved).
         var header = ByteWriter()
         header.writeBE(treeMagic)
         header.writeBE(UInt32(1))                   // version
-        header.writeBE(leafID)                      // childBlockID
+        header.writeBE(rootID)                      // childBlockID
         header.writeBE(blockSize)
         header.writeBE(UInt32(sorted.count))        // pathCount
         header.write(byte: 1)                       // isPathInternal = true
         header.writeZeros(8)                        // trailing reserved
         return bom.addBlock(header.data)
+    }
+
+    private struct NodeEntry {
+        /// The value's block ID in a leaf, or the child's in the root.
+        var pointer: UInt32
+        /// The key's block ID, or the key itself in a path-internal tree.
+        var key: UInt32
+        /// The key's bytes, if all keys in the tree have the same length.
+        var inlineKey: Data?
+    }
+
+    /// Adds the tree's nodes and returns the root's block ID.
+    private static func insertNodes(into bom: inout BOMWriter, entries: [NodeEntry], blockSize: Int) -> UInt32 {
+        // What's left after the header and the 4 bytes after the entries.
+        let capacity = (blockSize - 16) / 8
+        guard entries.count > capacity else {
+            return bom.addBlock(node(isLeaf: true, entries: entries, blockSize: blockSize))
+        }
+
+        let leafCount = (entries.count + capacity - 1) / capacity
+        precondition(leafCount <= capacity + 1, "too many entries for a BOM tree with two levels")
+        // Even out the leaves, so that none ends up nearly empty.
+        let leaves = (0..<leafCount).map { i in
+            Array(entries[(entries.count * i / leafCount)..<(entries.count * (i + 1) / leafCount)])
+        }
+        let firstID = bom.nextBlockID
+        for (i, leaf) in leaves.enumerated() {
+            let id = firstID + UInt32(i)
+            bom.addBlock(node(
+                isLeaf: true,
+                forwardLink: i == leafCount - 1 ? 0 : id + 1,
+                backwardLink: i == 0 ? 0 : id - 1,
+                entries: leaf,
+                blockSize: blockSize
+            ))
+        }
+        let separators = leaves.dropLast().enumerated().map { i, leaf in
+            NodeEntry(pointer: firstID + UInt32(i), key: leaf[leaf.count - 1].key, inlineKey: leaf[leaf.count - 1].inlineKey)
+        }
+        return bom.addBlock(node(
+            isLeaf: false,
+            entries: separators,
+            lastChild: firstID + UInt32(leafCount - 1),
+            blockSize: blockSize
+        ))
+    }
+
+    /// Like actool, follows the entries with the last child's ID (or 4 zero
+    /// bytes in a leaf) and a copy of every fixed-length key, sizing the node
+    /// `blockSize` + the total length of those keys.
+    ///
+    /// The padding matters: macOS 26.4+'s assetutil reads a node as a
+    /// `blockSize`-sized stream, and faults with `BOMStreamGetDataPointer
+    /// buffer overflow` if the block is shorter.
+    private static func node(
+        isLeaf: Bool,
+        forwardLink: UInt32 = 0,
+        backwardLink: UInt32 = 0,
+        entries: [NodeEntry],
+        lastChild: UInt32 = 0,
+        blockSize: Int
+    ) -> Data {
+        var w = ByteWriter()
+        w.writeBE(UInt16(isLeaf ? 1 : 0))
+        w.writeBE(UInt16(entries.count))
+        w.writeBE(forwardLink)
+        w.writeBE(backwardLink)
+        for entry in entries {
+            w.writeBE(entry.pointer)
+            w.writeBE(entry.key)
+        }
+        w.writeBE(lastChild)
+        var size = blockSize
+        for entry in entries {
+            guard let key = entry.inlineKey else { continue }
+            w.write(key)
+            size += key.count
+        }
+        w.writeZeros(size - w.offset)
+        return w.data
     }
 
     static func byteCompare(_ a: Data, _ b: Data) -> Int {

@@ -152,6 +152,8 @@ On macOS ≤ 26.0, `/usr/bin/assetutil` read only the bytes the leaf's count fie
 
 Note that `/usr/bin/assetutil` is a system binary, not bundled with Xcode — its strictness tracks the macOS version, not the selected Xcode. See also: [the AssetutilParseTests gate](../Tests/AssetKitTests/AssetutilParseTests.swift).
 
+A node with more entries than fit in `blockSize` (510 for 4096, 126 for 1024) makes CoreUI abort when it opens the catalog. Larger trees have several leaves, linked in both directions, under a root with `isLeaf=0`. The root's entries are `{ child block ID, key }`, with the last key of that child, followed by the ID of the last leaf. When keys have a fixed length, the root has a copy of its keys at the end like leaves do.
+
 Implementation: [Sources/AssetKit/BOM/BOMTree.swift](../Sources/AssetKit/BOM/BOMTree.swift).
 
 ## 7. Preserved-source renditions: SVG and JPG via the DWAR envelope
