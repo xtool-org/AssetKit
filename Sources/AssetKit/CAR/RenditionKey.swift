@@ -52,7 +52,8 @@ struct RenditionKey: Hashable, Sendable {
         case color = 217
     }
 
-    init(rendition: Rendition) {
+    /// - Parameter identifier: The asset's identifier in ``NameIdentifiers``.
+    init(rendition: Rendition, identifier: UInt16) {
         self.appearance = rendition.appearance
         self.localization = 0
         self.scale = rendition.scale?.rawValueByte ?? 0
@@ -60,7 +61,7 @@ struct RenditionKey: Hashable, Sendable {
         self.subtype = 0
         self.deploymentTarget = 0
         self.displayGamut = rendition.gamut == .displayP3 ? 1 : 0
-        self.identifier = UInt16(FacetKeys.nameHash(rendition.name) & 0xFFFF)
+        self.identifier = identifier
         switch rendition.body {
         case .bitmap(let body):
             self.element = Element.bitmap.rawValue

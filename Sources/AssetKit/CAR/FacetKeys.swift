@@ -8,12 +8,10 @@ import Foundation
 /// - `numberOfAttributes u16`
 /// - array of `(attributeName u16, attributeValue u16)`
 enum FacetKeys {
-    static func value(for name: String, kind: Kind) -> Data {
+    static func value(identifier: UInt16, kind: Kind) -> Data {
         var w = ByteWriter()
         w.writeLE(UInt16(0))            // cursorHotSpotX
         w.writeLE(UInt16(0))            // cursorHotSpotY
-        let crc = nameHash(name)
-        let identifier = UInt16(crc & 0xFFFF)
         let pairs = kind.pairs(identifier: identifier)
         w.writeLE(UInt16(pairs.count))
         for (attrName, attrValue) in pairs {
@@ -50,21 +48,5 @@ enum FacetKeys {
                 ]
             }
         }
-    }
-
-    /// CRC32 (IEEE) of the asset name, truncated to 16 bits for the identifier slot.
-    static func nameHash(_ name: String) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in name.utf8 {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                if crc & 1 != 0 {
-                    crc = (crc >> 1) ^ 0xEDB88320
-                } else {
-                    crc >>= 1
-                }
-            }
-        }
-        return crc ^ 0xFFFFFFFF
     }
 }

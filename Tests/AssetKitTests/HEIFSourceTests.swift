@@ -81,7 +81,7 @@ struct HEIFSourceTests {
         let loaded = try await CatalogLoader().load(catalog: catalog)
         let renditions = try await ImageRenderer.renditions(for: loaded.imageSets[0], svgRasterizer: StubSVGRasterizer())
         #expect(renditions.count == 1)
-        let key = try #require(renditions.first.map(RenditionKey.init(rendition:)))
+        let key = try #require(renditions.first.map { RenditionKey(rendition: $0, identifier: 7) })
         #expect(key.deploymentTarget == RenditionKey.DeploymentTarget.release2017.rawValue)
         #expect(key.part == RenditionKey.Part.image.rawValue)
         #expect(key.scale == 2)
