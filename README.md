@@ -52,8 +52,9 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
 
 - `.imageset`
   - PNG sources (1x/2x/3x scales, sRGB and display-P3, dark/light appearances)
-  - SVG sources, each emitted as one preserved vector rendition (XML kept verbatim, LZFSE-compressed inside a DWAR envelope) plus three rasterised bitmap fallbacks at 1x/2x/3x (because `UIImage(named:)` reads the rasterised fallbacks; the vector rendition is what other CoreUI consumers and future iOS versions may prefer). Rasterisation is delegated to an injectable `SVGRasterizer`; the default uses a bundled copy of [resvg](https://github.com/linebender/resvg).
+  - SVG and PDF sources, rasterised at 1x/2x/3x (which is what `UIImage(named:)` reads) next to the vector file itself. `preserves-vector-representation` is supported. Rasterisation uses bundled copies of [resvg](https://github.com/linebender/resvg) and [hayro](https://github.com/LaurenzV/hayro); for SVGs it can be replaced with another `SVGRasterizer`. PDFs have to embed their fonts.
   - JPG sources stored as preserved raw renditions (JPEG bytes passed through; original compression preserved)
+  - `template-rendering-intent`, for all of the above
 - `.colorset` (sRGB and display-P3, hex or float components, dark/light appearances)
 - `.appiconset` (per-idiom and per-size, with the loose-PNG fallback that SpringBoard expects alongside `Assets.car`). PNG sources only; SVG/JPG are rejected because SpringBoard's icon-render pipeline requires PNG.
   - Single-size icons (Xcode 14+: one 1024x1024 `universal` / `platform: ios` entry): the iPhone, iPad and Settings/Spotlight/notification sizes are generated from the master by area-averaged downscaling, and the master is kept as the store icon. The master must be exactly 1024x1024. Dark and tinted (iOS 18) entries are skipped: the default icon is used for every appearance.
@@ -61,7 +62,6 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
 
 ## What it deliberately doesn't support
 
-- `.pdf` vector sources (the CoreUI 970 DWAR envelope path is SVG-flavoured; adding PDF would need a separate `pixelFormat`)
 - Multi-rendition fanout — actool emits multiple compression variants per asset (`deepmap-lzfse`, `deepmap2`, `palette-img`); this writer emits one rendition per `(idiom, scale, appearance)` tuple per source format. Sufficient for iOS 16+.
 - Data sets, sticker sets, AR reference objects
 - macOS / tvOS / watchOS asset variants beyond what the structural attribute IDs encode

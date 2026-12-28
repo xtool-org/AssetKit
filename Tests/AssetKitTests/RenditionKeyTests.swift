@@ -90,7 +90,7 @@ struct RenditionKeyTests {
             appearance: 0,
             gamut: nil,
             body: .preservedSource(PreservedSourceBody(
-                format: .svg,
+                format: .vector(.svg, preserved: true),
                 sourceData: Data("<svg/>".utf8),
                 renditionName: "Svg.svg"
             ))

@@ -13,7 +13,7 @@ struct CSIWriterTests {
             kind: .appIcon,
             renditionName: "icon@2x.png"
         )
-        let data = CSIWriter.bitmap(name: "AppIcon", body: body, scaleFactor: 200)
+        let data = CSIWriter.bitmap(name: "AppIcon", body: body, scaleFactor: 200, flags: [])
         let bytes = [UInt8](data)
         // tag 'CTSI' written as LE multi-char constant -> file bytes 'I','S','T','C'
         #expect(bytes[0] == 0x49)

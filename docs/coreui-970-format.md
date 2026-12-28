@@ -120,7 +120,16 @@ Structure:
 
 The descriptor starts with `(1, 0, byteCount, attributeCount)`, followed by one `u32` per KEYFORMAT attribute in KEYFORMAT order. Appearance, identifier, element and part are `0xFFFFFFFF`. Every other attribute is a mask with bit `1 << value` set for each value the asset's renditions use, so actool 27.1 writes a scale mask of `0x2` for a 1x-only image, `0x4` for a 2x-only image and `0xE` for 1x/2x/3x. A mask that leaves out a scale the asset has makes CoreUI skip that scale's renditions.
 
-The `renditionFlags` field in the CSI header differs by rendition kind, with bit 4 set for `.image` renditions, bit 2 set for vector renditions, and both cleared for `.appIcon`.
+The `renditionFlags` field in the CSI header is 0 for app icons and colors. For images, actool 27.3 combines:
+
+| Bit | Meaning |
+|---|---|
+| `0x4` | A vector file, or a bitmap rasterised from one |
+| `0x8` | The set's `template-rendering-intent` is `template` |
+| `0x10` | The set has no rendering intent, or an `automatic` one. For `original`, neither this nor `0x8` is set |
+| `0x100` | The set has `preserves-vector-representation`, including on its PNG and JPG files |
+
+Vector files only ever have `0x4`.
 
 actool writes a descriptor for every asset, named colors included.
 
@@ -156,9 +165,9 @@ A node with more entries than fit in `blockSize` (510 for 4096, 126 for 1024) ma
 
 Implementation: [Sources/AssetKit/BOM/BOMTree.swift](../Sources/AssetKit/BOM/BOMTree.swift).
 
-## 7. Preserved-source renditions: SVG and JPG via the DWAR envelope
+## 7. Preserved-source renditions: SVG, PDF and JPG via the DWAR envelope
 
-CoreUI 970 (Xcode 26) introduced a new rendition shape for sources the user wants stored verbatim rather than decoded into a raw bitmap. SVG and JPG both ride this path. The envelope is reused; the surrounding CSI header's `pixelFormat` selects the decoder CoreUI invokes at draw time.
+CoreUI 970 (Xcode 26) introduced a new rendition shape for sources the user wants stored verbatim rather than decoded into a raw bitmap. SVG, PDF, JPG and HEIF all ride this path. The envelope is reused; the surrounding CSI header's `pixelFormat` selects the decoder CoreUI invokes at draw time.
 
 ### DWAR envelope
 
@@ -169,32 +178,37 @@ A 12-byte framing wrapper at the start of the rendition body:
 | 0 | 4 | magic | `'DWAR'` in character order on disk (not LE-reversed like `CTSI` / `CTAR`). Same convention as `MLEC`, `KCBC`, `META`. |
 | 4 | 4 | flags `u32 LE` | `1` ⇒ payload is an LZFSE-framed inner stream (`bvxn` or `bvx2`); `0` ⇒ payload is the raw source bytes. |
 | 8 | 4 | innerLen `u32 LE` | Length of the payload that follows. |
-| 12 | innerLen | payload | LZFSE frame for SVG; raw JPEG bytes for JPG. |
+| 12 | innerLen | payload | LZFSE frame for SVG; the raw file for the others. |
 
-The same envelope serves both formats; the inner compression mode is chosen per source.
+The same envelope serves all formats; the inner compression mode is chosen per source.
 
-### SVG renditions emitted per asset
+### Renditions emitted for vector files
 
-A single `.svg` source in an imageset produces **four** renditions in the compiled CAR:
+An imageset's entries are grouped by idiom, appearance and gamut. Checked against actool 27.3, a group with SVG or PDF files gets:
 
-1. **One preserved-source vector rendition** (layout=9; see below)
-2. **Three rasterised bitmap renditions** at 1x / 2x / 3x
+1. **Bitmaps at 1x, 2x and 3x**, except at scales where the group has a PNG or other image, which is used as it is. Each one is rasterised from the entry for that scale, or else from the 1x one, or else from the one with the highest scale. An entry without a scale is a 1x one.
+2. **The vector files.** With `preserves-vector-representation`, each file is stored at `part=42` with its entry's scale. Without it, only the file with the highest scale is stored, at `part=181` and `scale=0`.
 
-iOS's `UIImage(named:)` resolves SVG-sourced assets through the rasterised bitmap fallbacks, not the vector rendition. Empirically, shipping iOS looks up by `(scale, part=181)` and ignores the vector source; the vector rendition is still emitted because other CoreUI consumers (and future iOS versions) may prefer it, and the marginal cost is small (one DWAR-wrapped LZFSE-compressed copy of the XML, typically a few hundred bytes for icon SVGs).
+`UIImage(named:)` resolves to the bitmaps. Their `pixelFormat` and `layout` are the same as for PNGs (`'ARGB'`, 12), and they're sRGB even for a display-P3 entry. actool also packs small ones into atlases (layout 1003), and adds 16-bit P3 bitmaps for files with colors outside sRGB. This writer does neither.
 
-The three bitmap renditions are produced by an injected `SVGRasterizer` (default: resvg). Pixel dimensions for each scale are `intrinsicWidth * scale × intrinsicHeight * scale`, where the intrinsic dimensions come from the SVG's `width` / `height` attributes or its `viewBox`. The resulting BGRA bitmaps go through the regular bitmap CSI writer with `pixelFormat='ARGB'` and `layout=12` — identical in shape to PNG-sourced bitmaps.
+The size at scale `k` depends on the format:
 
-### SVG vector rendition
+- PDF: the page's crop box times `k`, divided by the entry's scale, rounded to the nearest pixel.
+- SVG: the size times `k`, rounded up. The entry's scale doesn't matter. The width and height come from the attributes, or from the `viewBox` for missing ones and percentages. `in`, `cm` and `mm` are converted at 72 per inch, and other units are ignored (`12pt` is 12).
+
+For fractional sizes, actool draws PDFs at exactly `k` from the bottom left, leaving or cutting off a part of a pixel. This writer stretches files to the rounded size. It also applies a PDF page's `/Rotate`, which actool ignores.
+
+### Vector rendition
 
 | CSI field | Value |
 |---|---|
 | `layout` | `9` (new in CoreUI 970) |
-| `pixelFormat` | `'SVG '` (trailing space) as an LE multi-char constant; on-disk bytes ` `, `G`, `V`, `S`. |
-| `renditionFlags` | `0x4` (bit 2 set; distinguishes vector from the generic-image category) |
-| `width` / `height` / `scaleFactor` / `colorSpace` | all `0` (vector is scale-free; intrinsic dimensions live in the SVG viewBox) |
+| `pixelFormat` | `'SVG '` or `'PDF '` (trailing space) as an LE multi-char constant; on-disk bytes ` `, `G`, `V`, `S`. |
+| `renditionFlags` | `0x4` (see section 6) |
+| `width` / `height` / `scaleFactor` / `colorSpace` | all `0` (vector is scale-free; the file has its own size) |
 | `tvlLength` | `28` |
 | `bitmapCount` | `1` |
-| body | `DWAR(flags=1)` followed by `bvxn(LZFSE-encoded raw SVG XML bytes)` |
+| body | SVG: `DWAR(flags=1)` followed by `bvxn(LZFSE-encoded raw SVG XML bytes)`. PDF: `DWAR(flags=0)` followed by the PDF. actool rewrites it with Quartz as a PDF 1.3 with only the first page; this writer stores the original. |
 
 The TVL section carries only two entries:
 
@@ -211,7 +225,7 @@ Entries `1001` (bitmap descriptor), `1003` (destination rect), and `1007` (bytes
 |---|---|
 | `layout` | `12` — **same as bitmap**; JPG sits inside CoreUI's bitmap-asset category and reuses the bitmap layout value |
 | `pixelFormat` | `'JPEG'` as an LE multi-char constant; on-disk bytes `G`, `E`, `P`, `J`. |
-| `renditionFlags` | `0x10` (same as generic `.image` bitmap) |
+| `renditionFlags` | same as for a PNG (see section 6) |
 | `width` / `height` / `colorSpace` | `0` in the CSI header; decoded dimensions live in TVL `1001` and `1003` |
 | `scaleFactor` | `scale*100` (respects `@Nx` filename suffix, same as PNG) |
 | `tvlLength` | `92` |
@@ -229,14 +243,14 @@ The TVL section is shaped like the bitmap TVL but with type `1007` (bytes-per-ro
 
 ### Surrounding-table treatment
 
-JPG renditions sit in the generic-image category at every layer above the CSI body, exactly like PNG. SVG vector renditions diverge in two places because CoreUI keys the vector-source slot separately from the bitmap-source slot.
+JPG renditions sit in the generic-image category at every layer above the CSI body, exactly like PNG. Vector files diverge in two places because CoreUI keys the vector-source slot separately from the bitmap-source slot.
 
-- **FACETKEYS**: `(element=85, part=181)` for all three source formats. The asset-level entry is opaque to source format; one FACETKEYS row per asset name regardless of whether the underlying renditions are PNG, JPG, or SVG.
-- **BITMAPKEYS** descriptors are computed from each asset's renditions the same way for all three source formats (see section 6 above).
+- **FACETKEYS**: `(element=85, part=181)` for all source formats. The asset-level entry is opaque to source format; one FACETKEYS row per asset name regardless of whether the underlying renditions are PNG, JPG, SVG or PDF.
+- **BITMAPKEYS** descriptors are computed from each asset's renditions the same way for all source formats (see section 6 above).
 - **RENDITIONS tree key** (per-rendition, 20-byte packed-attribute tuple):
   - PNG, JPG → `(element=85, part=181)`.
   - PNG, JPG without a scale → `scale=1`. CoreUI's lookups don't find them at `scale=0`.
-  - SVG vector → `(element=85, part=42, scale=1)`. The reference packs every SVG vector rendition into the `scale=1` slot of CoreUI's lookup tree regardless of any `@Nx` in the source filename; encoding `scale=0` here orphans the rendition from CoreUI's scale-keyed lookups even though `assetutil --info` still parses the file cleanly.
+  - Vector file → `(element=85, part=42)` with its entry's scale, or `(element=85, part=181, scale=0)`, see above.
   - For all source formats, the `appearance` slot still carries dark-mode variants.
 - **APPEARANCEKEYS**: rows emitted on demand — `UIAppearanceAny` always, `UIAppearanceDark` only when at least one rendition declares the dark variant. Each ID is a single `u16 LE`.
 - **KEYFORMAT**, **EXTENDED_METADATA**, **CARHEADER**: unchanged.

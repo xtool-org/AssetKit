@@ -8,7 +8,7 @@ import Foundation
 /// (`MLECBody` for bitmaps, `DWAREnvelope` for preserved-source, an inline
 /// COLR block for color).
 enum CSIWriter {
-    static func bitmap(name: String, body: BitmapBody, scaleFactor: UInt32) -> Data {
+    static func bitmap(name: String, body: BitmapBody, scaleFactor: UInt32, flags: RenditionFlags) -> Data {
         let tvl = CSITVL.encode([
             .bitmapDescriptor(width: body.width, height: body.height),
             .destRect(width: body.width, height: body.height),
@@ -18,25 +18,8 @@ enum CSIWriter {
         ])
         let payload = MLECBody.encode(width: body.width, height: body.height, pixelsBGRA: body.pixelsBGRA)
 
-        // Bit 4 (0x10): generic-image category; set for `.image`, cleared
-        // for `.appIcon`. Matches what UIImage(named:) walks for imageset
-        // resolution.
-        //
-        // Bits 2 and 8 (0x104): set when this bitmap was rasterised from a
-        // vector source (SVG / PDF). Matches actool's reference output for
-        // SVG-rasterised bitmaps (flags=0x114 vs flags=0x10 for native PNG).
-        // Bit 2 (0x04) is also set on the standalone vector source rendition
-        // emitted from `preservedSource(.svg)`; the pair (0x04, 0x100)
-        // together appears to mark "rendition is a raster derived from a
-        // vector source", letting CoreUI's runtime branch into the
-        // re-rasterise-from-vector path at non-intrinsic sizes.
-        var renditionFlags: UInt32 = (body.kind == .image) ? 0x10 : 0x00
-        if body.derivedFromVector {
-            renditionFlags |= 0x104
-        }
-
         let header = CSIHeader.encode(
-            renditionFlags: renditionFlags,
+            renditionFlags: flags.rawValue,
             width: body.width,
             height: body.height,
             scaleFactor: scaleFactor,
@@ -51,37 +34,38 @@ enum CSIWriter {
         return header + tvl + payload
     }
 
-    /// Preserved-source rendition for `.svg`, `.jpg` and `.heic`. The CSI header is
-    /// the same shape as for bitmaps (184 bytes) but several fields encode
-    /// "not a decoded bitmap": dimensions, scaleFactor (for SVG), and
-    /// colorSpace are all zero. The body is a DWAR envelope wrapping the
-    /// original source bytes, with LZFSE compression for SVG and raw
-    /// passthrough for JPG. Layout, pixelFormat, renditionFlags, and TVL
-    /// shape all differ by source format.
-    static func preservedSource(body: PreservedSourceBody, scaleFactor: UInt32) -> Data {
+    /// Preserved-source rendition for `.svg`, `.pdf`, `.jpg` and `.heic`. The CSI
+    /// header is the same shape as for bitmaps (184 bytes) but several fields
+    /// encode "not a decoded bitmap": dimensions, scaleFactor (for vector
+    /// files), and colorSpace are all zero. The body is a DWAR envelope
+    /// wrapping the original source bytes, with LZFSE compression for SVG and
+    /// raw passthrough for the others. Layout, pixelFormat, and TVL shape all
+    /// differ by source format.
+    static func preservedSource(body: PreservedSourceBody, scaleFactor: UInt32, flags: RenditionFlags) -> Data {
         let layout: CSIHeader.Layout
         let pixelFormat: UInt32
-        let renditionFlags: UInt32
         let tvl: Data
         let envelope: Data
         switch body.format {
-        case .svg:
+        case .vector(let format, _):
             layout = .vector
-            pixelFormat = CSIHeader.pixelFormatSVG
-            // Bit 2 set; this distinguishes the vector category from the
-            // generic-image bitmap category (bit 4) in the reference output.
-            renditionFlags = 0x04
             // Trimmed TVL for vector renditions: only slice/scale and the
             // orientation. Width, height, and bytes-per-row are not
             // meaningful for a scale-free vector source.
             tvl = CSITVL.encode([.sliceScale, .orientation(1)])
-            envelope = DWAREnvelope.encode(flags: 1, payload: LZFSE.encode([UInt8](body.sourceData)))
+            switch format {
+            case .svg:
+                pixelFormat = CSIHeader.pixelFormatSVG
+                envelope = DWAREnvelope.encode(flags: 1, payload: LZFSE.encode([UInt8](body.sourceData)))
+            case .pdf:
+                // actool rewrites the PDF with Quartz, keeping only the first
+                // page. CoreUI draws the original's first page just the same.
+                pixelFormat = CSIHeader.pixelFormatPDF
+                envelope = DWAREnvelope.encode(flags: 0, payload: [UInt8](body.sourceData))
+            }
         case .jpeg(let width, let height, let orientation):
             layout = .bitmapIcon
             pixelFormat = CSIHeader.pixelFormatJPEG
-            // Same bit as generic-image bitmap; JPEG lives in the bitmap
-            // category from CoreUI's classification standpoint.
-            renditionFlags = 0x10
             // JPG TVL is the bitmap shape with bytes-per-row omitted: stride
             // is a strided-bitmap concept that has no analogue in a JPEG
             // bitstream (CoreUI consumes the JPG by decoding the SOS markers
@@ -98,7 +82,6 @@ enum CSIWriter {
             // which CoreUI's decoder reads the same way.
             layout = .bitmapIcon
             pixelFormat = CSIHeader.pixelFormatHEIF
-            renditionFlags = 0x10
             tvl = CSITVL.encode([
                 .bitmapDescriptor(width: width, height: height),
                 .destRect(width: width, height: height),
@@ -108,7 +91,7 @@ enum CSIWriter {
             envelope = DWAREnvelope.encode(flags: 0, payload: [UInt8](body.sourceData))
         }
         let header = CSIHeader.encode(
-            renditionFlags: renditionFlags,
+            renditionFlags: flags.rawValue,
             // Width / height live in TVL 1001 for JPG; the CSI header carries
             // zeros for both preserved-source variants in the reference.
             width: 0,

@@ -1,139 +1,31 @@
 import Foundation
 
-/// SVG source handler: emits one preserved-source vector rendition plus
-/// three rasterised bitmap fallbacks at 1x / 2x / 3x. UIImage(named:) on
-/// shipping iOS resolves through the rasterised fallbacks; the vector
-/// rendition is still load-bearing for any consumer that asks CoreUI for
-/// the underlying vector data.
+/// Reads what the SVG path in ``VectorSource`` needs from the file itself.
 enum SVGSource {
-    struct Context {
-        var assetName: String
-        var idiom: Idiom
-        var appearance: UInt16
-        var filename: String
-    }
-
-    static func renditions(
-        bytes: Data,
-        context: Context,
-        rasteriser: any SVGRasterizer
-    ) async throws -> [Rendition] {
-        var out: [Rendition] = []
-
-        // 1. Vector source rendition (forward-friendly; small bytes;
-        //    matches actool's output). UIImage(named:) on shipping iOS
-        //    doesn't read this slot for image lookups -- it reads the
-        //    rasterised bitmap variants below -- but the vector rendition
-        //    is still load-bearing for any consumer that asks CoreUI for
-        //    the underlying vector data, and it's cheap to emit.
-        out.append(Rendition(
-            name: context.assetName,
-            idiom: context.idiom,
-            // Reference packs the vector source into the scale=1 slot
-            // regardless of file naming; see ADR 0002 and
-            // docs/coreui-970-format.md §7.
-            scale: .x1,
-            appearance: context.appearance,
-            gamut: nil,
-            body: .preservedSource(PreservedSourceBody(
-                format: .svg,
-                sourceData: bytes,
-                renditionName: context.filename
-            ))
-        ))
-
-        // 2. Rasterised bitmap fallbacks at 1x / 2x / 3x. UIImage(named:)
-        //    resolves to these. Pixel dimensions = intrinsic SVG size ×
-        //    scale factor.
-        let intrinsic = try Dimensions.read(bytes, asset: context.assetName, filename: context.filename)
-        // SVG entries in Contents.json may declare a `scale` field, but
-        // the vector-source semantic is scale-free; we always emit at
-        // 1x/2x/3x and ignore that field for SVG inputs.
-        for scale: Scale in [.x1, .x2, .x3] {
-            let factor = UInt32(scale.factor)
-            let width = intrinsic.width * factor
-            let height = intrinsic.height * factor
-            func failure(_ reason: String) -> XCAssetCompilerError {
-                .svgRasterizationFailed(asset: context.assetName, filename: context.filename, underlying: reason)
-            }
-            let pixels: [UInt8]
-            do {
-                pixels = try await rasteriser.rasterize(svgData: bytes, pixelWidth: width, pixelHeight: height)
-            } catch {
-                throw failure(String(describing: error))
-            }
-            let expectedCount = Int(width) * Int(height) * 4
-            guard pixels.count == expectedCount else {
-                throw failure("rasteriser returned \(pixels.count) bytes instead of \(expectedCount)")
-            }
-            out.append(Rendition(
-                name: context.assetName,
-                idiom: context.idiom,
-                scale: scale,
-                appearance: context.appearance,
-                // Hardcoded sRGB: SVGRasterizer implementations
-                // produce sRGB pixels regardless of the imageset's declared
-                // `display-gamut`. Tagging the bitmap as display-P3 when
-                // the underlying pixels are sRGB would mislead CoreUI's
-                // colour management. If P3-faithful SVG rendering matters,
-                // that's a rasteriser-level concern handled by injection.
-                gamut: .sRGB,
-                body: .bitmap(BitmapBody(
-                    width: width,
-                    height: height,
-                    pixelsBGRA: pixels,
-                    colorSpaceID: Gamut.sRGB.colorSpaceID,
-                    kind: .image,
-                    derivedFromVector: true,
-                    // Reference uses the source SVG filename for every
-                    // variant (vector + raster), not a synthetic per-scale
-                    // name.
-                    renditionName: context.filename
-                ))
-            ))
-        }
-        return out
-    }
-
-    /// Extracts intrinsic pixel dimensions from an SVG source. Used by the
-    /// raster fanout path to determine the 1x bitmap dimensions; 2x and 3x
-    /// are computed by multiplication.
+    /// The size of an SVG, as actool 27.3 reads it from the root `<svg>`.
     ///
-    /// Looks at the root `<svg>` element only. Resolution order matches the
-    /// SVG spec's intrinsic-sizing rules:
+    /// The width and height each come from the attribute of that name, or
+    /// else from the `viewBox` (also for percentages). `in`, `cm` and `mm`
+    /// are converted at 72 units per inch. Any other unit is ignored, so
+    /// `12pt` is the same as `12`.
     ///
-    /// 1. If both `width` and `height` attributes are present and parseable
-    ///    (with optional `px` suffix), use them.
-    /// 2. Otherwise fall back to the `viewBox`'s width and height.
-    /// 3. If neither is available, throw `svgDimensionsMissing`.
-    ///
-    /// Percentage widths/heights (`width="100%"`) are treated as absent and
-    /// the parser falls through to the viewBox. SVGs with neither absolute
-    /// width/height nor a viewBox cannot be rasterised at a definite size
-    /// and are rejected.
+    /// SVGs without either have no definite size, and are rejected.
     enum Dimensions {
-        static func read(_ data: Data, asset: String, filename: String) throws -> (width: UInt32, height: UInt32) {
-            guard let text = String(data: data, encoding: .utf8) else {
+        static func read(_ data: Data, asset: String, filename: String) throws -> (width: Double, height: Double) {
+            // Attribute names are lowercased in `attributes`.
+            let attributes = String(data: data, encoding: .utf8).map(svgRootAttributes) ?? [:]
+            let viewBox = attributes["viewbox"]?
+                .split(whereSeparator: { $0.isWhitespace || $0 == "," })
+                .map { Double($0) } ?? []
+            func fromViewBox(_ index: Int) -> Double? {
+                guard viewBox.count == 4, let length = viewBox[index], length > 0 else { return nil }
+                return length
+            }
+            guard let width = attributes["width"].flatMap(absoluteLength) ?? fromViewBox(2),
+                  let height = attributes["height"].flatMap(absoluteLength) ?? fromViewBox(3) else {
                 throw XCAssetCompilerError.svgDimensionsMissing(asset: asset, filename: filename)
             }
-            let rootAttrs = svgRootAttributes(text)
-            if let w = rootAttrs["width"].flatMap(absoluteLength),
-               let h = rootAttrs["height"].flatMap(absoluteLength) {
-                return (w, h)
-            }
-            // Attribute names are stored lowercased in `rootAttrs` so the
-            // lookup key has to match -- `rootAttrs["viewBox"]` would
-            // always miss even when the attribute is present on the root.
-            if let viewBox = rootAttrs["viewbox"] {
-                let parts = viewBox.split(whereSeparator: { $0 == " " || $0 == "," })
-                if parts.count == 4,
-                   let w = Double(parts[2]),
-                   let h = Double(parts[3]),
-                   w > 0, h > 0 {
-                    return (UInt32(w.rounded()), UInt32(h.rounded()))
-                }
-            }
-            throw XCAssetCompilerError.svgDimensionsMissing(asset: asset, filename: filename)
+            return (width, height)
         }
 
         /// Parses the attributes on the root `<svg>` element. Skips XML
@@ -195,17 +87,18 @@ enum SVGSource {
             return out
         }
 
-        /// Parses an SVG length that the spec calls "absolute" -- a plain
-        /// number, optionally followed by "px". Other units (em, ex, %, pt,
-        /// mm, cm, in) are treated as non-absolute and cause the caller to
-        /// fall back to viewBox. Returns the integer pixel count or `nil`.
-        private static func absoluteLength(_ raw: String) -> UInt32? {
-            var s = raw.trimmingCharacters(in: .whitespaces)
-            if s.hasSuffix("px") || s.hasSuffix("PX") {
-                s = String(s.dropLast(2))
+        /// Parses a number with an optional unit. Returns `nil` for
+        /// percentages and anything that isn't a positive length.
+        private static func absoluteLength(_ raw: String) -> Double? {
+            let length = raw.trimmingCharacters(in: .whitespaces).lowercased()
+            let unit = String(length.reversed().prefix(while: \.isLetter).reversed())
+            guard let number = Double(length.dropLast(unit.count)), number > 0, number.isFinite else { return nil }
+            switch unit {
+            case "in": return number * 72
+            case "cm": return number * 72 / 2.54
+            case "mm": return number * 72 / 25.4
+            default: return number
             }
-            guard let n = Double(s), n > 0 else { return nil }
-            return UInt32(n.rounded())
         }
     }
 }
