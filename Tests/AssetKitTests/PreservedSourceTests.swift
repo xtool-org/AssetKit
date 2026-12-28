@@ -66,10 +66,9 @@ struct PreservedSourceTests {
             Issue.record("Fixtures/Test.xcassets missing from test bundle")
             return
         }
-        // Inject the stub rasteriser so this test passes on hosts without
-        // rsvg-convert installed. The DWAR/JPG checks below don't depend on
-        // pixel content, only on the preserved-source envelope appearing in
-        // the compiled CAR.
+        // Inject the stub rasteriser: the DWAR/JPG checks below don't depend
+        // on pixel content, only on the preserved-source envelope appearing
+        // in the compiled CAR.
         let compiler = XCAssetCompiler(deploymentTarget: "16.0", svgRasterizer: StubSVGRasterizer())
         let result = try await compiler.compile(catalog: fixtureURL)
         let bytes = [UInt8](result.carData)

@@ -1,13 +1,11 @@
 import Foundation
 import Testing
-import PNG
 @testable import AssetKit
 
 /// Verifies that a `.svg` source produces the expected rendition fan-out:
 /// one preserved-source vector rendition plus three rasterised bitmap
-/// renditions at 1x / 2x / 3x. Uses an injectable stub rasteriser so the
-/// tests run on every host regardless of whether `rsvg-convert` is
-/// installed; a separate gated test exercises the real rasteriser.
+/// renditions at 1x / 2x / 3x. These use a stub rasteriser; a separate test
+/// exercises the real one.
 @Suite("SVG raster fanout")
 struct SVGRasterFanoutTests {
 
@@ -53,24 +51,31 @@ struct SVGRasterFanoutTests {
         #expect(actualPairs == [[100, 100], [200, 200], [300, 300]], "rasteriser call sizes")
     }
 
-    @Test(
-        "Real rsvg-convert default produces valid PNG bytes",
-        .enabled { await RsvgConvertProbe.isAvailable() }
-    )
-    func realRsvgConvertProducesPNG() async throws {
+    @Test("The default rasteriser produces premultiplied BGRA")
+    func defaultRasterizer() async throws {
         let svg = Data("""
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10">
-          <rect width="10" height="10" fill="#ff0000"/>
+          <rect width="10" height="5" fill="#ff0000"/>
         </svg>
         """.utf8)
-        let png = try await RsvgConvertRasterizer().rasterize(svgData: svg, pixelWidth: 20, pixelHeight: 20)
-        // PNG signature.
-        let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-        #expect(Array(png.prefix(8)) == signature)
-        // Decode back through swift-png to confirm shape.
-        let (w, h, _) = try PNGSource.decodeBGRA(png)
-        #expect(w == 20)
-        #expect(h == 20)
+        let pixels = try await ResvgRasterizer().rasterize(svgData: svg, pixelWidth: 20, pixelHeight: 20)
+        let half = 20 * 10 * 4
+        #expect(pixels.count == half * 2)
+        #expect(pixels.prefix(half).elementsEqual(repeatElement([0, 0, 255, 255], count: half / 4).joined()))
+        #expect(pixels.suffix(half).allSatisfy { $0 == 0 })
+    }
+
+    @Test("Rasteriser failures name the asset")
+    func rasteriserFailures() async throws {
+        struct Broken: SVGRasterizer {
+            func rasterize(svgData: Data, pixelWidth: UInt32, pixelHeight: UInt32) async throws -> [UInt8] { [0] }
+        }
+        await #expect {
+            try await compileFixture(svgRasterizer: Broken())
+        } throws: { error in
+            guard case XCAssetCompilerError.svgRasterizationFailed("Svg", _, _) = error else { return false }
+            return true
+        }
     }
 
     // MARK: - Helpers

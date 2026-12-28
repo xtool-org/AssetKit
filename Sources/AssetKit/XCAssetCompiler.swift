@@ -65,10 +65,8 @@ public struct LooseFile: Sendable {
 
 public struct XCAssetCompiler: Sendable {
     public var deploymentTarget: String
-    /// Strategy used to rasterise `.svg` sources to PNG bytes. Defaults to
-    /// `RsvgConvertRasterizer`, which shells out to `rsvg-convert`. Replace
-    /// when you need a different rasteriser (no PATH dep, different
-    /// performance profile, sandbox restrictions, etc).
+    /// Strategy used to rasterise `.svg` sources. Defaults to
+    /// `ResvgRasterizer`.
     public var svgRasterizer: any SVGRasterizer
     /// The devices to compile image and color sets for, like actool's
     /// `--target-device`. Empty compiles every iOS idiom. App icons aren't
@@ -77,7 +75,7 @@ public struct XCAssetCompiler: Sendable {
 
     public init(
         deploymentTarget: String,
-        svgRasterizer: any SVGRasterizer = RsvgConvertRasterizer(),
+        svgRasterizer: any SVGRasterizer = ResvgRasterizer(),
         targetDevices: Set<TargetDevice> = []
     ) {
         self.deploymentTarget = deploymentTarget

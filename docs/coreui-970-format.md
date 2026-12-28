@@ -180,7 +180,7 @@ A single `.svg` source in an imageset produces **four** renditions in the compil
 
 iOS's `UIImage(named:)` resolves SVG-sourced assets through the rasterised bitmap fallbacks, not the vector rendition. Empirically, shipping iOS looks up by `(scale, part=181)` and ignores the vector source; the vector rendition is still emitted because other CoreUI consumers (and future iOS versions) may prefer it, and the marginal cost is small (one DWAR-wrapped LZFSE-compressed copy of the XML, typically a few hundred bytes for icon SVGs).
 
-The three bitmap renditions are produced by an injected `SVGRasterizer` (default: `rsvg-convert` subprocess). Pixel dimensions for each scale are `intrinsicWidth * scale × intrinsicHeight * scale`, where the intrinsic dimensions come from the SVG's `width` / `height` attributes or its `viewBox`. The resulting BGRA bitmaps go through the regular bitmap CSI writer with `pixelFormat='ARGB'` and `layout=12` — identical in shape to PNG-sourced bitmaps.
+The three bitmap renditions are produced by an injected `SVGRasterizer` (default: resvg). Pixel dimensions for each scale are `intrinsicWidth * scale × intrinsicHeight * scale`, where the intrinsic dimensions come from the SVG's `width` / `height` attributes or its `viewBox`. The resulting BGRA bitmaps go through the regular bitmap CSI writer with `pixelFormat='ARGB'` and `layout=12` — identical in shape to PNG-sourced bitmaps.
 
 ### SVG vector rendition
 
