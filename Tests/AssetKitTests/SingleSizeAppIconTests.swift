@@ -21,7 +21,8 @@ struct SingleSizeAppIconTests {
             for: appIcon,
             files: AppIconPlistEmitter.emit(appIcon).iconFiles
         )
-        #expect(renditions.count == 18)
+        // 18 bitmaps plus one size list each for iPhone and iPad
+        #expect(renditions.count == 20)
         #expect(Set(renditions.map { RenditionKey(rendition: $0).encode() }).count == renditions.count)
 
         let bundle = try #require(result.appIconBundle)

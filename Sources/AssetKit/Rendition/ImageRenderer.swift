@@ -107,7 +107,30 @@ enum ImageRenderer {
             }
             out.append(contentsOf: renditions)
         }
-        return out
+        return out + multiSizeRenditions(assetName: appIcon.name, bitmaps: out)
+    }
+
+    /// One `MultiSized Image` record per device idiom, listing each size once.
+    private static func multiSizeRenditions(assetName: String, bitmaps: [Rendition]) -> [Rendition] {
+        let devices = Dictionary(grouping: bitmaps.filter { $0.idiom != .marketing }, by: \.idiom)
+        return devices.sorted { $0.key.rawValueByte < $1.key.rawValueByte }.map { idiom, renditions in
+            var sizes: [UInt16: MultiSizeBody.Size] = [:]
+            for rendition in renditions {
+                guard case .bitmap(let body) = rendition.body else { continue }
+                // Point size is what the list records: the smallest scale wins.
+                let factor = UInt32(rendition.scale?.factor ?? 1)
+                sizes[body.iconIndex] = MultiSizeBody.Size(
+                    width: body.width / factor, height: body.height / factor, iconIndex: body.iconIndex)
+            }
+            return Rendition(
+                name: assetName,
+                idiom: idiom,
+                scale: .x1,
+                appearance: 0,
+                gamut: nil,
+                body: .multiSize(MultiSizeBody(sizes: sizes.values.sorted { $0.iconIndex < $1.iconIndex }))
+            )
+        }
     }
 
     /// See `BitmapBody.iconIndex`.

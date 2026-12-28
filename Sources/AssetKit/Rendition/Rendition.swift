@@ -5,6 +5,7 @@ struct Rendition: Sendable {
         case bitmap(BitmapBody)
         case color(ColorBody)
         case preservedSource(PreservedSourceBody)
+        case multiSize(MultiSizeBody)
     }
 
     var name: String
@@ -51,6 +52,18 @@ struct BitmapBody: Sendable {
     /// The source filename (e.g. "icon@2x.png"). Stored in the CSI header's
     /// 128-char name field; actool uses the filename here, not the asset name.
     var renditionName: String
+}
+
+/// The "MultiSized Image" record actool writes next to an app icon's bitmaps:
+/// the list of sizes and their icon indices for one idiom.
+struct MultiSizeBody: Sendable {
+    struct Size: Sendable, Hashable {
+        var width: UInt32
+        var height: UInt32
+        var iconIndex: UInt16
+    }
+
+    var sizes: [Size]
 }
 
 struct ColorBody: Sendable {
