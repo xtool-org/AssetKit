@@ -90,8 +90,8 @@ public struct ACTool: Sendable {
         // Without --compile, actool does nothing.
         guard let compile = options.compile else { return }
 
-        if let platform = options.platform, !["iphoneos", "iphonesimulator"].contains(platform) {
-            report.error("Unsupported platform '\(platform)'. Only iphoneos and iphonesimulator are supported.")
+        if let platform = options.platform, !["iphoneos", "iphonesimulator", "macosx"].contains(platform) {
+            report.error("Unsupported platform '\(platform)'. Expected iphoneos, iphonesimulator or macosx.")
             return
         }
         guard !catalogs.isEmpty else {
@@ -112,7 +112,8 @@ public struct ACTool: Sendable {
             let compiler = XCAssetCompiler(
                 deploymentTarget: options.minimumDeploymentTarget ?? "15.0",
                 svgRasterizer: svgRasterizer,
-                targetDevices: options.targetDevices
+                targetDevices: options.targetDevices,
+                platform: options.assetPlatform
             )
             let result = try await compiler.compile(catalogs: catalogs, appIcon: appIcon)
             try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
@@ -175,8 +176,9 @@ public struct ACTool: Sendable {
         let loaded: [LoadedCatalog]
         do {
             var result: [LoadedCatalog] = []
+            let loader = CatalogLoader(targetDevices: options.targetDevices, platform: options.assetPlatform)
             for catalog in catalogs {
-                result.append(try await CatalogLoader(targetDevices: options.targetDevices).load(catalog: catalog))
+                result.append(try await loader.load(catalog: catalog))
             }
             loaded = result
         } catch {

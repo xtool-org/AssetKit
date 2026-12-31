@@ -11,8 +11,15 @@ import Foundation
 struct CARWriter: Sendable {
     var deploymentTarget: String
     var renditions: [Rendition]
+    var platform: AssetPlatform = .iOS
 
     func write() throws -> Data {
+        var renditions = self.renditions
+        if platform == .macOS {
+            for index in renditions.indices {
+                renditions[index].appearance = AppearanceKeys.macID(for: renditions[index].appearance)
+            }
+        }
         let layout = CARLayout(renditions: renditions)
         var bom = BOMWriter()
 
@@ -47,14 +54,14 @@ struct CARWriter: Sendable {
 
         let appearanceTreeID = BOMTree.insert(
             into: &bom,
-            entries: AppearanceKeys.entries(used: layout.usedAppearances)
+            entries: AppearanceKeys.entries(used: layout.usedAppearances, platform: platform)
         )
         bom.setVariable("APPEARANCEKEYS", blockID: appearanceTreeID)
 
         let kfmtBlockID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
         bom.setVariable("KEYFORMAT", blockID: kfmtBlockID)
 
-        let extendedMetadataBlockID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
+        let extendedMetadataBlockID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget, platform: platform.rawValue))
         bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataBlockID)
 
         let bitmapAssets: [(identifier: UInt16, descriptor: Data)] = layout.assets.map { asset in

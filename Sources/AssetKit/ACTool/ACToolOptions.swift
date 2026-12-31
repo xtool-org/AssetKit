@@ -49,8 +49,10 @@ struct ACToolOptions: ParsableCommand {
     @Option(help: ArgumentHelp("Deployment target recorded in Assets.car.", valueName: "version"))
     var minimumDeploymentTarget: String?
 
-    @Option(help: "The platform to compile for. Only iphoneos and iphonesimulator are supported.")
+    @Option(help: "The platform to compile for. Supports iphoneos, iphonesimulator and macosx.")
     var platform: String?
+
+    var assetPlatform: AssetPlatform { platform == "macosx" ? .macOS : .iOS }
 
     @Option(help: ArgumentHelp(
         "A device family to compile image and color sets for (iphone or ipad). Repeat for each family.",

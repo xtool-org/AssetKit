@@ -29,15 +29,17 @@ enum Idiom: String, Codable, Sendable, Hashable {
     static let iOS: Set<Idiom> = [.universal, .iphone, .ipad]
 }
 
+extension CodingUserInfoKey {
+    static let assetPlatform = CodingUserInfoKey(rawValue: "AssetKit.platform")!
+}
+
 private enum IdiomCodingKey: String, CodingKey {
     case idiom
 }
 
 extension KeyedDecodingContainer {
-    /// Decodes an array of per-idiom entries, keeping only those for
-    /// ``Idiom/iOS``. Entries for idioms AssetKit doesn't know (like
-    /// `vision`) are skipped too, instead of failing the whole asset.
-    func decodeIOSEntries<Entry: Decodable>(_ type: Entry.Type, forKey key: Key) throws -> [Entry] {
+    /// Skip unrelated idioms before decoding platform-specific fields.
+    func decodeAssetEntries<Entry: Decodable>(_ type: Entry.Type, forKey key: Key) throws -> [Entry] {
         var list = try nestedUnkeyedContainer(forKey: key)
         var entries: [Entry] = []
         while !list.isAtEnd {
@@ -45,7 +47,12 @@ extension KeyedDecodingContainer {
             let idiom = try entryDecoder.container(keyedBy: IdiomCodingKey.self)
                 .decodeIfPresent(String.self, forKey: .idiom)
             // Without an idiom, let `Entry` report the error.
-            if let idiom, Idiom(rawValue: idiom).map(Idiom.iOS.contains) != true { continue }
+            if let idiom {
+                guard let value = Idiom(rawValue: idiom) else { continue }
+                let platform = entryDecoder.userInfo[.assetPlatform] as? AssetPlatform ?? .iOS
+                let allowed: Set<Idiom> = platform == .macOS ? [.mac, .universal] : Idiom.iOS
+                guard allowed.contains(value) else { continue }
+            }
             entries.append(try Entry(from: entryDecoder))
         }
         return entries
@@ -167,7 +174,7 @@ struct ImageSetContents: Codable, Sendable {
 extension ImageSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        images = try c.decodeIOSEntries(Image.self, forKey: .images)
+        images = try c.decodeAssetEntries(Image.self, forKey: .images)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
         properties = try c.decodeIfPresent(Properties.self, forKey: .properties)
     }
@@ -308,7 +315,7 @@ struct ColorSetContents: Codable, Sendable {
 extension ColorSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        colors = try c.decodeIOSEntries(ColorEntry.self, forKey: .colors)
+        colors = try c.decodeAssetEntries(ColorEntry.self, forKey: .colors)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }

@@ -63,7 +63,13 @@ public struct LooseFile: Sendable {
     }
 }
 
+public enum AssetPlatform: String, Sendable {
+    case iOS = "ios"
+    case macOS = "macosx"
+}
+
 public struct XCAssetCompiler: Sendable {
+    public var platform: AssetPlatform
     public var deploymentTarget: String
     /// Strategy used to rasterise `.svg` sources. Defaults to
     /// `ResvgRasterizer`.
@@ -76,8 +82,10 @@ public struct XCAssetCompiler: Sendable {
     public init(
         deploymentTarget: String,
         svgRasterizer: any SVGRasterizer = ResvgRasterizer(),
-        targetDevices: Set<TargetDevice> = []
+        targetDevices: Set<TargetDevice> = [],
+        platform: AssetPlatform = .iOS
     ) {
+        self.platform = platform
         self.deploymentTarget = deploymentTarget
         self.svgRasterizer = svgRasterizer
         self.targetDevices = targetDevices
@@ -89,7 +97,7 @@ public struct XCAssetCompiler: Sendable {
     /// - Throws: An ``AssetError`` for a problem with one asset, or an
     ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalog catalogURL: URL) async throws -> CompileResult {
-        let loaded = try await CatalogLoader(targetDevices: targetDevices).load(catalog: catalogURL)
+        let loaded = try await CatalogLoader(targetDevices: targetDevices, platform: platform).load(catalog: catalogURL)
         guard loaded.appIcons.count <= 1 else {
             throw XCAssetCompilerError.multipleAppIconSets(loaded.appIcons.map(\.name).sorted())
         }
@@ -104,7 +112,7 @@ public struct XCAssetCompiler: Sendable {
     /// - Throws: An ``AssetError`` for a problem with one asset, or an
     ///   ``XCAssetCompilerError`` otherwise.
     public func compile(catalogs catalogURLs: [URL], appIcon appIconName: String?) async throws -> CompileResult {
-        let loader = CatalogLoader(targetDevices: targetDevices)
+        let loader = CatalogLoader(targetDevices: targetDevices, platform: platform)
         var loaded: [LoadedCatalog] = []
         for url in catalogURLs {
             loaded.append(try await loader.load(catalog: url))
@@ -141,7 +149,13 @@ public struct XCAssetCompiler: Sendable {
         }
 
         var appIconBundle: AppIconBundle?
-        if let (appIcon, catalog) = appIcon {
+        if let (appIcon, catalog) = appIcon, platform == .macOS {
+            let (bundle, icons) = try await located(catalog, appIcon.relativePath) {
+                try MacAppIcon.compile(appIcon)
+            }
+            appIconBundle = bundle
+            renditions += icons
+        } else if let (appIcon, catalog) = appIcon {
             let (plist, iconRenditions) = try await located(catalog, appIcon.relativePath) {
                 let plist = try AppIconPlistEmitter.emit(appIcon)
                 return (plist, try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles))
@@ -166,7 +180,7 @@ public struct XCAssetCompiler: Sendable {
             )
         }
 
-        let writer = CARWriter(deploymentTarget: deploymentTarget, renditions: renditions)
+        let writer = CARWriter(deploymentTarget: deploymentTarget, renditions: renditions, platform: platform)
         let bytes = try writer.write()
 
         return CompileResult(carData: bytes, appIconBundle: appIconBundle, warnings: catalogs.flatMap(\.warnings))

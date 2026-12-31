@@ -7,7 +7,7 @@ public enum TargetDevice: String, Sendable, Hashable, CaseIterable {
 /// An image or color entry that device thinning can drop.
 protocol ThinnableEntry {
     associatedtype Traits: Hashable
-    var idiom: Idiom { get }
+    var idiom: Idiom { get set }
     /// The entry's traits other than its idiom, as written in Contents.json:
     /// actool doesn't treat an omitted `display-gamut` as `sRGB`, for example.
     var traits: Traits { get }
@@ -22,7 +22,18 @@ extension Array where Element: ThinnableEntry {
     /// every `universal` entry; `ipad` keeps only the `universal` entries no
     /// `ipad` entry with the same traits replaces. With several devices, an
     /// entry is kept if any of them keeps it. With none, nothing is thinned.
-    func thinned(for devices: Set<TargetDevice>) -> [Element] {
+    func thinned(for devices: Set<TargetDevice>, platform: AssetPlatform = .iOS) -> [Element] {
+        if platform == .macOS {
+            // Mac-specific renditions replace matching universal slots. Both
+            // are stored with the universal idiom in a macOS catalog.
+            let overrides = Set(lazy.filter { $0.idiom == .mac && $0.hasContent }.map(\.traits))
+            return compactMap { entry in
+                if entry.idiom == .universal && overrides.contains(entry.traits) { return nil }
+                var result = entry
+                result.idiom = .universal
+                return result
+            }
+        }
         guard !devices.isEmpty else { return self }
         let padTraits = Set(lazy.filter { $0.idiom == .ipad && $0.hasContent }.map(\.traits))
         return filter { entry in

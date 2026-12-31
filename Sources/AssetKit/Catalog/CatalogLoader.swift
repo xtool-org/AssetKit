@@ -72,7 +72,10 @@ struct CatalogLoader: Sendable {
     /// The devices to keep image and color entries for. Empty keeps them all.
     var targetDevices: Set<TargetDevice>
 
-    init(targetDevices: Set<TargetDevice> = []) {
+    var platform: AssetPlatform
+
+    init(targetDevices: Set<TargetDevice> = [], platform: AssetPlatform = .iOS) {
+        self.platform = platform
         self.targetDevices = targetDevices
     }
 
@@ -86,6 +89,7 @@ struct CatalogLoader: Sendable {
         }
 
         let decoder = JSONDecoder()
+        decoder.userInfo[.assetPlatform] = platform
 
         var imageSets: [LoadedImageSet] = []
         var colorSets: [LoadedColorSet] = []
@@ -97,7 +101,10 @@ struct CatalogLoader: Sendable {
             switch kind {
             case .imageSet:
                 var contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
-                contents.images = contents.images.thinned(for: targetDevices)
+                if platform == .macOS {
+                    contents.images.removeAll { $0.scale == .x3 }
+                }
+                contents.images = contents.images.thinned(for: targetDevices, platform: platform)
                 // Like an empty color set, a set without images gets no symbol.
                 guard contents.images.contains(where: \.hasContent) else { return }
                 imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
@@ -106,7 +113,7 @@ struct CatalogLoader: Sendable {
                 // actool compiles nothing for an entry without a color, and
                 // generates no symbol for a set that's left without entries.
                 contents.colors.removeAll { $0.color == nil }
-                contents.colors = contents.colors.thinned(for: targetDevices)
+                contents.colors = contents.colors.thinned(for: targetDevices, platform: platform)
                 guard !contents.colors.isEmpty else { return }
                 colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
             case .appIconSet:

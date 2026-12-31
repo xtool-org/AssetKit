@@ -220,9 +220,9 @@ struct ACToolTests {
         #expect(pad.contains("static let shared ") && pad.contains("static let padOnly "))
     }
 
-    @Test("Only iOS platforms are supported")
+    @Test("Rejects unsupported platforms")
     func unsupportedPlatform() async throws {
-        let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])
+        let tool = try ACTool(arguments: ["--compile", "out", "--platform", "watchos", "A.xcassets"])
         let error = await #expect(throws: ACToolError.self) {
             try await tool.run(workingDirectory: FileManager.default.temporaryDirectory)
         }
