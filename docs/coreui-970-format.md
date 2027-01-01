@@ -149,7 +149,7 @@ Checked against actool 27.3. A color rendition is keyed at `element=85`, `part=2
 | component count | 4 for RGB spaces, 2 for gray |
 | components | `Float64` each |
 
-Components written as decimals (`"0.200"`) are read as `Float32` and stored widened (`0x3FC99999A0000000`); 0-255 integers (`"128"`, and also `"1"`, which is 1/255) and hex (`"0x80"`) keep full precision. A system color (`"reference": "systemBlueColor"`) is a record with `0x100` added to the color space and a fallback color, followed by a second `COLR` record holding the name (length, then UTF-8). actool 27.3 writes the system color's real sRGB value as the fallback; this writer writes gray (black, or white for dark variants), since CoreUI resolves the name.
+Components written as decimals (`"0.200"`) are read as `Float32` and stored widened (`0x3FC99999A0000000`); 0-255 integers (`"128"`, and also `"1"`, which is 1/255) and hex (`"0x80"`) keep full precision. JSON numbers instead of strings are the value itself, as `Float32`: `1` is 1. A system color (`"reference": "systemBlueColor"`) is a record with `0x100` added to the color space and a fallback color, followed by a second `COLR` record holding the name (length, then UTF-8). actool 27.3 writes the system color's real sRGB value as the fallback; this writer writes gray (black, or white for dark variants), since CoreUI resolves the name.
 
 Appearance IDs: 0 any, 1 dark, 2 high contrast, 3 high contrast dark, 4 light, 5 high contrast light. A `display-gamut` of `display-P3` sets `displayGamut=1` in the key.
 

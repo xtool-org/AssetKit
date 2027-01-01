@@ -125,13 +125,8 @@ struct Appearance: Codable, Sendable, Hashable {
     }
 }
 
-struct CatalogContents: Codable, Sendable {
-    struct Info: Codable, Sendable {
-        var version: Int
-        var author: String
-    }
-    var info: Info
-}
+// Xcode writes an `info` with a version and an author to every Contents.json.
+// Like in actool, it's fine to leave it out, so it isn't decoded.
 
 struct FolderContents: Codable, Sendable {
     struct Properties: Codable, Sendable {
@@ -173,11 +168,10 @@ struct ImageSetContents: Codable, Sendable {
         }
     }
     var images: [Image]
-    var info: CatalogContents.Info
     var properties: Properties?
 
     enum CodingKeys: String, CodingKey {
-        case images, info, properties
+        case images, properties
     }
 }
 
@@ -185,7 +179,6 @@ extension ImageSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         images = try c.decodeEntries(Image.self, forKey: .images, for: \.idioms)
-        info = try c.decode(CatalogContents.Info.self, forKey: .info)
         properties = try c.decodeIfPresent(Properties.self, forKey: .properties)
     }
 }
@@ -236,10 +229,9 @@ struct AppIconContents: Codable, Sendable {
         }
     }
     var images: [Image]
-    var info: CatalogContents.Info
 
     enum CodingKeys: String, CodingKey {
-        case images, info
+        case images
     }
 }
 
@@ -247,7 +239,6 @@ extension AppIconContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         images = try c.decodeEntries(Image.self, forKey: .images, for: \.appIconIdioms)
-        info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }
 
@@ -297,8 +288,13 @@ struct ColorSetContents: Codable, Sendable {
         }
 
         func values() throws -> [Double] {
-            func parse(_ s: String?, _ name: String) throws -> Double {
-                guard let s else { throw XCAssetCompilerError.invalidColorComponent("missing \(name)") }
+            func parse(_ component: Component?, _ name: String) throws -> Double {
+                let s: String
+                switch component {
+                case nil: throw XCAssetCompilerError.invalidColorComponent("missing \(name)")
+                case .number(let value): return Double(Float(value))
+                case .string(let value): s = value
+                }
                 if s.hasPrefix("0x") || s.hasPrefix("0X") {
                     guard let n = UInt8(s.dropFirst(2), radix: 16) else {
                         throw XCAssetCompilerError.invalidColorComponent(s)
@@ -323,19 +319,43 @@ struct ColorSetContents: Codable, Sendable {
         }
 
         struct Components: Codable, Sendable {
-            var red: String?
-            var green: String?
-            var blue: String?
-            var white: String?
-            var alpha: String?
+            var red: Component?
+            var green: Component?
+            var blue: Component?
+            var white: Component?
+            var alpha: Component?
+        }
+
+        /// Xcode writes strings, but other tools also write numbers.
+        enum Component: Codable, Sendable {
+            /// A decimal, or an integer out of 255.
+            case string(String)
+            /// The value itself, even if it's an integer: `1` is 1, unlike `"1"`.
+            case number(Double)
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if let number = try? container.decode(Double.self) {
+                    self = .number(number)
+                } else {
+                    self = .string(try container.decode(String.self))
+                }
+            }
+
+            func encode(to encoder: any Encoder) throws {
+                var container = encoder.singleValueContainer()
+                switch self {
+                case .string(let value): try container.encode(value)
+                case .number(let value): try container.encode(value)
+                }
+            }
         }
     }
 
     var colors: [ColorEntry]
-    var info: CatalogContents.Info
 
     enum CodingKeys: String, CodingKey {
-        case colors, info
+        case colors
     }
 }
 
@@ -343,6 +363,5 @@ extension ColorSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         colors = try c.decodeEntries(ColorEntry.self, forKey: .colors, for: \.idioms)
-        info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }

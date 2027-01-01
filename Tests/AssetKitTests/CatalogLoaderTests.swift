@@ -135,6 +135,20 @@ struct CatalogLoaderTests {
         )])
     }
 
+    @Test("Contents.json doesn't need an info")
+    func missingInfo() async throws {
+        let catalog = try makeCatalog()
+        defer { try? FileManager.default.removeItem(at: catalog) }
+        try write(catalog, "Image.imageset", #"{ "images": [{ "idiom": "universal", "filename": "a.png" }] }"#)
+        try write(catalog, "Tint.colorset", #"{ "colors": [\#(color(idiom: "universal"))] }"#)
+        try write(catalog, "AppIcon.appiconset", #"{ "images": [] }"#)
+
+        let loaded = try await CatalogLoader().load(catalog: catalog)
+        #expect(loaded.imageSets.count == 1)
+        #expect(loaded.colorSets.count == 1)
+        #expect(loaded.appIcons.count == 1)
+    }
+
     @Test("Errors are located at the asset they're in")
     func errorLocation() async throws {
         let catalog = try makeCatalog()
