@@ -19,7 +19,7 @@ struct SingleSizeAppIconTests {
         let appIcon = try loadAppIcon(at: catalog)
         let renditions = try ImageRenderer.appIconRenditions(
             for: appIcon,
-            files: AppIconPlistEmitter.emit(appIcon).iconFiles
+            files: AppIconPlistEmitter.emit(appIcon, platform: .iOS).iconFiles
         )
         #expect(renditions.count == 18)
         #expect(Set(renditions.map { RenditionKey(rendition: $0, identifier: 7).encode() }).count == renditions.count)
@@ -65,8 +65,8 @@ struct SingleSizeAppIconTests {
         ], master: solidPNG(size: 120, rgba: (1, 2, 3, 255)))
         defer { try? FileManager.default.removeItem(at: catalog) }
 
-        let appIcon = try loadAppIcon(at: catalog)
-        #expect(try AppIconPlistEmitter.emit(appIcon).iconFiles.count == 1)
+        let appIcon = try #require(try loadAppIcon(at: catalog).applicable(to: .iOS))
+        #expect(try AppIconPlistEmitter.emit(appIcon, platform: .iOS).iconFiles.count == 1)
     }
 
     @Test("A master that is not 1024x1024 is rejected")
@@ -77,10 +77,10 @@ struct SingleSizeAppIconTests {
         defer { try? FileManager.default.removeItem(at: catalog) }
 
         let appIcon = try loadAppIcon(at: catalog)
-        #expect(throws: XCAssetCompilerError.self) { _ = try AppIconPlistEmitter.emit(appIcon) }
+        #expect(throws: XCAssetCompilerError.self) { _ = try AppIconPlistEmitter.emit(appIcon, platform: .iOS) }
     }
 
-    @Test("A non-iOS platform is rejected")
+    @Test("An icon for only other platforms is rejected, except on macOS")
     func otherPlatformThrows() throws {
         let catalog = try makeCatalog(entries: [
             #"{ "filename": "icon.png", "idiom": "universal", "platform": "watchos", "size": "1024x1024" }"#,
@@ -88,9 +88,11 @@ struct SingleSizeAppIconTests {
         defer { try? FileManager.default.removeItem(at: catalog) }
 
         let appIcon = try loadAppIcon(at: catalog)
-        #expect(throws: XCAssetCompilerError.unsupportedAppIconPlatform(asset: "AppIcon", platform: "watchos")) {
-            _ = try AppIconPlistEmitter.emit(appIcon)
+        #expect(throws: XCAssetCompilerError.noApplicableAppIcon("AppIcon")) {
+            _ = try appIcon.applicable(to: .iOS)
         }
+        #expect(try appIcon.applicable(to: .macOS) == nil)
+        #expect(try appIcon.applicable(to: .watchOS)?.contents.images.count == 1)
     }
 
     @Test("Downscaling averages instead of sampling, and keeps transparency")

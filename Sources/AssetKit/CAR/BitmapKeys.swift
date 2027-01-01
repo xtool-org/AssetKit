@@ -11,7 +11,8 @@ import Foundation
 /// - Each value is a descriptor `(1, 0, byteCount, attributeCount)` followed
 ///   by one u32 per KEYFORMAT attribute. Appearance, identifier, element and
 ///   part are 0xFFFFFFFF, and every other attribute is a mask with bit
-///   `1 << value` set for each value the asset's renditions use.
+///   `1 << value` set for each value the asset's renditions use. Subtypes are
+///   too large for that, see ``WatchSize/bitmapKeysBit``.
 ///
 /// Without this tree present, `UIImage(named:)` returns nil on device even
 /// though `assetutil --info` parses the file cleanly and FACETKEYS/RENDITIONS
@@ -30,11 +31,17 @@ enum BitmapKeys {
             switch attribute {
             case .appearance, .identifier, .element, .part:
                 w.writeLE(UInt32.max)
+            case .subtype:
+                w.writeLE(keys.reduce(UInt32(0)) { $0 | 1 << subtypeBit($1.subtype) })
             default:
                 w.writeLE(keys.reduce(UInt32(0)) { $0 | 1 << UInt32($1.value(for: attribute)) })
             }
         }
         return w.data
+    }
+
+    private static func subtypeBit(_ subtype: UInt16) -> UInt32 {
+        WatchSize.allCases.first { $0.subtype == subtype }?.bitmapKeysBit ?? UInt32(subtype)
     }
 
     /// Per-asset BITMAPKEYS entry: `(NameIdentifier, descriptor bytes)`.

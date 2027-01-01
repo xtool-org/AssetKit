@@ -52,6 +52,26 @@ enum TestCatalog {
         }
     }
 
+    struct IconEntry {
+        /// The entry's Contents.json keys, other than its file name.
+        var json: String
+        var pixels: Int
+    }
+
+    /// Adds an app icon set named "AppIcon" to the catalog at `url`, with a
+    /// solid icon per entry.
+    static func makeAppIcon(in url: URL, entries: [IconEntry]) throws {
+        let dir = url.appendingPathComponent("AppIcon.appiconset")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var images: [String] = []
+        for (index, entry) in entries.enumerated() {
+            try png(size: entry.pixels).write(to: dir.appendingPathComponent("\(index).png"))
+            images.append(#"{ "filename": "\#(index).png", \#(entry.json) }"#)
+        }
+        let json = #"{ "images": [\#(images.joined(separator: ","))], "info": { "version": 1, "author": "xcode" } }"#
+        try Data(json.utf8).write(to: dir.appendingPathComponent("Contents.json"))
+    }
+
     /// A solid, opaque square PNG.
     static func png(size: Int) throws -> Data {
         let pixel = PNG.RGBA<UInt8>(10, 20, 30, 255)

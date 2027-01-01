@@ -2,11 +2,11 @@ import ArgumentParser
 import Foundation
 
 /// A stand-in for Xcode's `actool`, covering the invocations SwiftBuild
-/// makes when building an iOS app:
+/// makes when building an app:
 ///
 /// - `--version --output-format xml1`, to discover the tool.
 /// - `--compile <dir> [options] <catalogs...>`, which writes `Assets.car`,
-///   the loose app icon PNGs, the partial Info.plist and the dependency info.
+///   the loose app icon files, the partial Info.plist and the dependency info.
 /// - `--print-asset-tag-combinations`, used with on-demand resources (always
 ///   empty, since AssetKit doesn't support asset tags).
 ///
@@ -90,10 +90,14 @@ public struct ACTool: Sendable {
         // Without --compile, actool does nothing.
         guard let compile = options.compile else { return }
 
-        if let platform = options.platform, !["iphoneos", "iphonesimulator"].contains(platform) {
-            report.error("Unsupported platform '\(platform)'. Only iphoneos and iphonesimulator are supported.")
+        let platform: Platform
+        do {
+            platform = try options.resolvedPlatform()
+        } catch {
+            report.error(error.description)
             return
         }
+
         guard !catalogs.isEmpty else {
             report.error("No input asset catalogs were specified.")
             return
@@ -110,7 +114,8 @@ public struct ACTool: Sendable {
         var outputs: [URL] = []
         do {
             let compiler = XCAssetCompiler(
-                deploymentTarget: options.minimumDeploymentTarget ?? "15.0",
+                platform: platform,
+                deploymentTarget: options.minimumDeploymentTarget ?? platform.defaultDeploymentTarget,
                 svgRasterizer: svgRasterizer,
                 targetDevices: options.targetDevices
             )
@@ -172,11 +177,15 @@ public struct ACTool: Sendable {
         resolve: (String) -> URL,
         report: inout ACToolReport
     ) async {
+        // Symbols are nearly the same everywhere, so platforms that can't be
+        // compiled for get the ones for iOS.
+        let platform = (try? options.resolvedPlatform()) ?? .iOS
         let loaded: [LoadedCatalog]
         do {
+            let loader = CatalogLoader(platform: platform, targetDevices: options.targetDevices)
             var result: [LoadedCatalog] = []
             for catalog in catalogs {
-                result.append(try await CatalogLoader(targetDevices: options.targetDevices).load(catalog: catalog))
+                result.append(try await loader.load(catalog: catalog))
             }
             loaded = result
         } catch {
@@ -195,13 +204,13 @@ public struct ACTool: Sendable {
                 .compactMap(AssetSymbolGenerator.Framework.init(rawValue:))
         }
 
-        // ColorResource and ImageResource need iOS 17, so for older targets
+        // ColorResource and ImageResource need a recent OS, so for older targets
         // actool declares them itself. Asking for anything other than YES
         // explicitly gives up on Swift symbols there instead.
         let backwards = options.generateAssetSymbolBackwardsDeploymentSupport
         let needsBackwardsDeployment = options.minimumDeploymentTarget
             .flatMap { $0.split(separator: ".").first.flatMap { Int($0) } }
-            .map { $0 < 17 } ?? false
+            .map { $0 < platform.firstReleaseWithAssetSymbols } ?? false
         var swiftSymbols = true
         if backwards?.uppercased() == "YES" {
             symbolOptions.backwardsDeployment = true

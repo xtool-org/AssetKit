@@ -39,17 +39,16 @@ private enum FolderKind {
     case imageSet
     case colorSet
     case appIconSet
-    /// An asset type actool compiles for iOS that AssetKit doesn't yet.
+    /// An asset type actool compiles that AssetKit doesn't yet.
     /// The associated value names it for the warning.
     case unsupported(String)
-    /// An asset type for another platform, which actool doesn't compile into
-    /// an iOS app.
+    /// An asset type for another platform, which actool doesn't compile.
     case otherPlatform
     /// A plain folder. actool treats folders with extensions it doesn't
     /// know (like "Icons.v2") the same way.
     case group
 
-    init(extension ext: String) {
+    init(extension ext: String, platform: Platform) {
         switch ext {
         case "imageset": self = .imageSet
         case "colorset": self = .colorSet
@@ -61,18 +60,22 @@ private enum FolderKind {
         case "arresourcegroup": self = .unsupported("AR resource groups")
         case "launchimage": self = .unsupported("Launch images")
         case "stickerpack": self = .unsupported("Sticker packs")
-        // tvOS image stacks and brand assets, visionOS icons, watchOS complications.
-        case "imagestack", "brandassets", "solidimagestack", "complicationset": self = .otherPlatform
+        case "iconset": self = platform == .macOS ? .unsupported("Icon sets") : .otherPlatform
+        case "complicationset": self = platform == .watchOS ? .unsupported("Complication sets") : .otherPlatform
+        // tvOS image stacks and brand assets, visionOS icons.
+        case "imagestack", "brandassets", "solidimagestack": self = .otherPlatform
         default: self = .group
         }
     }
 }
 
 struct CatalogLoader: Sendable {
+    var platform: Platform
     /// The devices to keep image and color entries for. Empty keeps them all.
     var targetDevices: Set<TargetDevice>
 
-    init(targetDevices: Set<TargetDevice> = []) {
+    init(platform: Platform = .iOS, targetDevices: Set<TargetDevice> = []) {
+        self.platform = platform
         self.targetDevices = targetDevices
     }
 
@@ -97,7 +100,7 @@ struct CatalogLoader: Sendable {
             switch kind {
             case .imageSet:
                 var contents = try decode(ImageSetContents.self, at: entry, decoder: decoder)
-                contents.images = contents.images.thinned(for: targetDevices)
+                contents.images = platform.images(contents.images, for: targetDevices)
                 // Like an empty color set, a set without images gets no symbol.
                 guard contents.images.contains(where: \.hasContent) else { return }
                 imageSets.append(LoadedImageSet(name: name, directory: entry, contents: contents, relativePath: path))
@@ -106,7 +109,7 @@ struct CatalogLoader: Sendable {
                 // actool compiles nothing for an entry without a color, and
                 // generates no symbol for a set that's left without entries.
                 contents.colors.removeAll { $0.color == nil }
-                contents.colors = contents.colors.thinned(for: targetDevices)
+                contents.colors = platform.colors(contents.colors, for: targetDevices)
                 guard !contents.colors.isEmpty else { return }
                 colorSets.append(LoadedColorSet(name: name, directory: entry, contents: contents, relativePath: path))
             case .appIconSet:
@@ -176,7 +179,7 @@ struct CatalogLoader: Sendable {
                 }
             }
 
-            let kind = FolderKind(extension: child.pathExtension)
+            let kind = FolderKind(extension: child.pathExtension, platform: platform)
             guard case .group = kind else {
                 try located { try visit(child, kind, namespace, path) }
                 continue

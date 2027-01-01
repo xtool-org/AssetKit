@@ -42,6 +42,8 @@ struct RenditionKey: Hashable, Sendable {
     enum Part: UInt16 {
         /// Used by SpringBoard's icon-render pipeline (`.appiconset`).
         case appIcon = 220
+        /// The list of sizes an app icon has. See ``IconSize``.
+        case appIconSizes = 218
         /// Used by UIImage(named:) for generic `.imageset` assets.
         case image = 181
         /// The vector files (SVG or PDF) of a set with
@@ -53,12 +55,12 @@ struct RenditionKey: Hashable, Sendable {
     }
 
     /// - Parameter identifier: The asset's identifier in ``NameIdentifiers``.
-    init(rendition: Rendition, identifier: UInt16) {
-        self.appearance = rendition.appearance
+    init(rendition: Rendition, identifier: UInt16, platform: Platform = .iOS) {
+        self.appearance = AppearanceKeys.id(for: rendition.appearance, platform: platform)
         self.localization = 0
         self.scale = rendition.scale?.rawValueByte ?? 0
         self.idiom = rendition.idiom.rawValueByte
-        self.subtype = 0
+        self.subtype = rendition.watchSize?.subtype ?? 0
         self.deploymentTarget = 0
         self.displayGamut = rendition.gamut == .displayP3 ? 1 : 0
         self.identifier = identifier
@@ -81,6 +83,11 @@ struct RenditionKey: Hashable, Sendable {
             self.part = Part.color.rawValue
             self.scale = 1
             self.dimension2 = 0
+        case .iconSizes:
+            self.element = Element.bitmap.rawValue
+            self.part = Part.appIconSizes.rawValue
+            self.scale = 1
+            self.dimension2 = 0
         case .preservedSource(let body):
             self.element = Element.bitmap.rawValue
             self.dimension2 = 0
@@ -94,8 +101,9 @@ struct RenditionKey: Hashable, Sendable {
                 self.part = Part.image.rawValue
             case .heif:
                 // Like JPEG, but CoreUI can only decode HEIF from iOS 11.
+                // Keys have no deployment target on macOS.
                 self.part = Part.image.rawValue
-                self.deploymentTarget = DeploymentTarget.release2017.rawValue
+                self.deploymentTarget = platform == .macOS ? 0 : DeploymentTarget.release2017.rawValue
             }
         }
     }
@@ -128,6 +136,7 @@ struct RenditionKey: Hashable, Sendable {
 
     func value(for attribute: AttributeID) -> UInt16 {
         switch attribute {
+        case .size, .layer: return 0
         case .appearance: return appearance
         case .localization: return localization
         case .scale: return scale

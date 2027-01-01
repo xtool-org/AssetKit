@@ -130,6 +130,36 @@ enum CSIWriter {
         return header + tvl + payload
     }
 
+    /// The sizes of an app icon on one device: 'MSIS' (file bytes SISM),
+    /// version 1, count, then the width, height and icon index of each. The
+    /// header and the TVL are the same as for a color.
+    static func iconSizes(name: String, sizes: [IconSize]) -> Data {
+        let tvl = CSITVL.encode([.colorSlice, .orientation(1)])
+        var payload = ByteWriter()
+        payload.writeFourCC("SISM")
+        payload.writeLE(UInt32(1))
+        payload.writeLE(UInt32(sizes.count))
+        for size in sizes {
+            payload.writeLE(size.points)
+            payload.writeLE(size.points)
+            payload.writeLE(UInt32(size.index))
+        }
+        let header = CSIHeader.encode(
+            renditionFlags: 0,
+            width: 0,
+            height: 0,
+            scaleFactor: 0,
+            pixelFormat: 0,
+            colorSpace: 0,
+            layout: .multisizeImage,
+            name: name,
+            tvlLength: UInt32(tvl.count),
+            bitmapCount: 1,
+            renditionLength: UInt32(payload.data.count)
+        )
+        return header + tvl + payload.data
+    }
+
     /// 'COLR' (file bytes RLOC), version 1, color space ID, component count,
     /// then the components as Float64. A system color follows that with a
     /// second record holding its name (length, then UTF-8).

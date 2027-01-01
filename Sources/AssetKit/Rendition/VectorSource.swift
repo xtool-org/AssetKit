@@ -2,7 +2,7 @@ import Foundation
 import XToolRaster
 
 /// Handles the vector files (SVG and PDF) of an image set. Each variant of the
-/// image gets bitmaps at 1x, 2x and 3x, which is what `UIImage(named:)` reads,
+/// image gets bitmaps at the platform's scales, which is what `UIImage(named:)` reads,
 /// and keeps the vector files themselves for CoreUI's vector lookups.
 ///
 /// Which file ends up where follows actool 27.3, see
@@ -11,6 +11,7 @@ enum VectorSource {
     /// What tells apart the images in a set, other than their scale.
     struct Variant: Hashable {
         var idiom: Idiom
+        var watchSize: WatchSize?
         var appearance: UInt16
         var gamut: Gamut
     }
@@ -27,12 +28,14 @@ enum VectorSource {
     ///   - files: The variant's vector files.
     ///   - otherScales: The scales the variant has other files (like PNGs) for.
     ///     Those are used as they are, so they get no bitmap from a vector file.
+    ///   - scales: The scales to make bitmaps for.
     ///   - preserved: The set's `preserves-vector-representation`.
     static func renditions(
         asset: String,
         variant: Variant,
         files: [File],
         otherScales: Set<Scale>,
+        scales: [Scale],
         preserved: Bool,
         svgRasterizer: any SVGRasterizer
     ) async throws -> [Rendition] {
@@ -46,6 +49,7 @@ enum VectorSource {
             Rendition(
                 name: asset,
                 idiom: variant.idiom,
+                watchSize: variant.watchSize,
                 scale: scale,
                 appearance: variant.appearance,
                 gamut: variant.gamut,
@@ -70,7 +74,7 @@ enum VectorSource {
             out.append(rendition(scale: nil, body: source(file)))
         }
 
-        for scale in Scale.allCases where !otherScales.contains(scale) {
+        for scale in scales where !otherScales.contains(scale) {
             let fileScale = [scale, .x1, highest].first { byScale[$0] != nil } ?? highest
             guard let file = byScale[fileScale] else { continue }
             let bitmap = try await rasterize(

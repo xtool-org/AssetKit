@@ -158,7 +158,7 @@ struct VectorSourceTests {
                 file = body.renditionName
             case .preservedSource(let body):
                 file = body.renditionName
-            case .color:
+            case .color, .iconSizes:
                 file = ""
             }
         }

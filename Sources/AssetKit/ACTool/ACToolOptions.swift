@@ -49,22 +49,42 @@ struct ACToolOptions: ParsableCommand {
     @Option(help: ArgumentHelp("Deployment target recorded in Assets.car.", valueName: "version"))
     var minimumDeploymentTarget: String?
 
-    @Option(help: "The platform to compile for. Only iphoneos and iphonesimulator are supported.")
+    @Option(help: "The platform to compile for: iphoneos (the default), macosx, watchos, or a simulator.")
     var platform: String?
 
+    /// `uikit` with `--platform macosx` is Mac Catalyst.
+    @Option(help: .hidden) var uiFrameworkFamily: String?
+
     @Option(help: ArgumentHelp(
-        "A device family to compile image and color sets for (iphone or ipad). Repeat for each family.",
+        "A device family to compile image and color sets for (iphone, ipad, mac or watch). Repeat for each family.",
         valueName: "device"
     ))
     var targetDevice: [String] = []
 
-    /// The `--target-device` families AssetKit can thin for. Others (like
-    /// `watch` on an iOS platform) are ignored.
+    /// The `--target-device` families AssetKit can thin for. Those of other
+    /// platforms are ignored.
     var targetDevices: Set<TargetDevice> {
         Set(targetDevice.compactMap(TargetDevice.init(rawValue:)))
     }
 
-    // MARK: Asset symbols (not supported yet)
+    struct UnsupportedPlatform: Error, CustomStringConvertible {
+        var description: String
+    }
+
+    func resolvedPlatform() throws(UnsupportedPlatform) -> Platform {
+        guard let platform else { return .iOS }
+        guard let resolved = Platform(sdkName: platform) else {
+            throw UnsupportedPlatform(
+                description: "Unsupported platform '\(platform)'. Only iOS, macOS and watchOS are supported."
+            )
+        }
+        if resolved == .macOS, uiFrameworkFamily == "uikit" {
+            throw UnsupportedPlatform(description: "Mac Catalyst isn't supported yet.")
+        }
+        return resolved
+    }
+
+    // MARK: Asset symbols
 
     @Option(help: .hidden) var bundleIdentifier: String?
     @Option(help: .hidden) var generateSwiftAssetSymbols: String?
@@ -88,7 +108,6 @@ struct ACToolOptions: ParsableCommand {
     @Option(help: .hidden) var alternateAppIcon: [String] = []
     @Option(help: .hidden) var includeLanguage: [String] = []
     @Option(help: .hidden) var launchImage: String?
-    @Option(help: .hidden) var uiFrameworkFamily: String?
     @Option(help: .hidden) var enableOnDemandResources: String?
     @Option(help: .hidden) var standaloneIconBehavior: String?
     @Option(help: .hidden) var stickersIconRole: String?

@@ -9,6 +9,7 @@ enum Idiom: String, Codable, Sendable, Hashable {
     case watch
     case car
     case marketing = "ios-marketing"
+    case watchMarketing = "watch-marketing"
 
     var rawValueByte: UInt16 {
         switch self {
@@ -18,15 +19,10 @@ enum Idiom: String, Codable, Sendable, Hashable {
         case .tv: return 3
         case .car: return 4
         case .watch: return 5
-        case .marketing: return 6
+        case .marketing, .watchMarketing: return 6
         case .mac: return 7
         }
     }
-
-    /// The idioms actool compiles image and color entries for on iOS. It
-    /// drops entries for any other idiom (`watch`, `vision`, ...) without
-    /// a diagnostic.
-    static let iOS: Set<Idiom> = [.universal, .iphone, .ipad]
 }
 
 private enum IdiomCodingKey: String, CodingKey {
@@ -34,10 +30,10 @@ private enum IdiomCodingKey: String, CodingKey {
 }
 
 extension KeyedDecodingContainer {
-    /// Decodes an array of per-idiom entries, keeping only those for
-    /// ``Idiom/iOS``. Entries for idioms AssetKit doesn't know (like
-    /// `vision`) are skipped too, instead of failing the whole asset.
-    func decodeIOSEntries<Entry: Decodable>(_ type: Entry.Type, forKey key: Key) throws -> [Entry] {
+    /// Decodes an array of per-idiom entries. Entries for idioms AssetKit
+    /// doesn't know (like `vision`) are skipped, instead of failing the whole
+    /// asset. ``Platform`` picks the ones to compile.
+    func decodeEntries<Entry: Decodable>(_ type: Entry.Type, forKey key: Key) throws -> [Entry] {
         var list = try nestedUnkeyedContainer(forKey: key)
         var entries: [Entry] = []
         while !list.isAtEnd {
@@ -45,7 +41,7 @@ extension KeyedDecodingContainer {
             let idiom = try entryDecoder.container(keyedBy: IdiomCodingKey.self)
                 .decodeIfPresent(String.self, forKey: .idiom)
             // Without an idiom, let `Entry` report the error.
-            if let idiom, Idiom(rawValue: idiom).map(Idiom.iOS.contains) != true { continue }
+            if let idiom, Idiom(rawValue: idiom) == nil { continue }
             entries.append(try Entry(from: entryDecoder))
         }
         return entries
@@ -139,10 +135,15 @@ struct ImageSetContents: Codable, Sendable {
         var filename: String?
         var appearances: [Appearance]?
         var displayGamut: Gamut?
+        /// The watches a `watch` entry is for, like `<=145`. See ``WatchSize``.
+        var screenWidth: String?
+        /// Only iPhones have subtypes for images (like `retina4`).
+        var subtype: String?
 
         enum CodingKeys: String, CodingKey {
-            case idiom, scale, filename, appearances
+            case idiom, scale, filename, appearances, subtype
             case displayGamut = "display-gamut"
+            case screenWidth = "screen-width"
         }
     }
     struct Properties: Codable, Sendable {
@@ -167,7 +168,7 @@ struct ImageSetContents: Codable, Sendable {
 extension ImageSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        images = try c.decodeIOSEntries(Image.self, forKey: .images)
+        images = try c.decodeEntries(Image.self, forKey: .images)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
         properties = try c.decodeIfPresent(Properties.self, forKey: .properties)
     }
@@ -175,7 +176,7 @@ extension ImageSetContents {
 
 struct AppIconContents: Codable, Sendable {
     struct Image: Codable, Sendable {
-        /// Absent in the single-size format Xcode 14+ writes
+        /// Absent in the single-size format some versions of Xcode write
         /// (`{"platform": "ios", "size": "1024x1024"}`); decoded as `.universal`.
         var idiom: Idiom
         var size: String
@@ -215,6 +216,18 @@ struct AppIconContents: Codable, Sendable {
     }
     var images: [Image]
     var info: CatalogContents.Info
+
+    enum CodingKeys: String, CodingKey {
+        case images, info
+    }
+}
+
+extension AppIconContents {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        images = try c.decodeEntries(Image.self, forKey: .images)
+        info = try c.decode(CatalogContents.Info.self, forKey: .info)
+    }
 }
 
 struct ColorSetContents: Codable, Sendable {
@@ -308,7 +321,7 @@ struct ColorSetContents: Codable, Sendable {
 extension ColorSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        colors = try c.decodeIOSEntries(ColorEntry.self, forKey: .colors)
+        colors = try c.decodeEntries(ColorEntry.self, forKey: .colors)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }

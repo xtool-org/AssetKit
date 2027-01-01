@@ -7,28 +7,13 @@ Targets CoreUI 970 (Xcode 26 / iOS 16+). See [docs/coreui-970-format.md](docs/co
 ## Usage
 
 ```swift
-.package(url: "https://github.com/xtool-org/AssetKit", .upToNextMinor(from: "1.0.0")),
-```
-
-```swift
-import AssetKit
-
-let compiler = XCAssetCompiler(deploymentTarget: "16.0")
-let result = try await compiler.compile(catalog: catalogURL)
-
-try result.carData.write(to: outputURL.appendingPathComponent("Assets.car"))
-
-if let bundle = result.appIconBundle {
-    // Merge bundle.infoPlistAdditions into the app's Info.plist
-    // Write each bundle.looseFiles entry into the bundle root for SpringBoard's
-    // icon-render fallback path
-}
+.package(url: "https://github.com/xtool-org/AssetKit", .upToNextMinor(from: ...)),
 ```
 
 ### actool replacement
 
 `ACTool` accepts actool's command line (the subset SwiftBuild uses) and
-produces the same outputs: `Assets.car`, the loose app icon PNGs, the partial
+produces the same outputs: `Assets.car`, the loose app icon PNGs or `.icns`, the partial
 Info.plist, dependency info, and results on stdout in the requested
 `--output-format`.
 
@@ -48,6 +33,23 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
     --app-icon AppIcon --output-partial-info-plist out/partial.plist Assets.xcassets
 ```
 
+### Direct API
+
+```swift
+import AssetKit
+
+let compiler = XCAssetCompiler(platform: .iOS, deploymentTarget: "16.0")
+let result = try await compiler.compile(catalog: catalogURL)
+
+try result.carData.write(to: outputURL.appendingPathComponent("Assets.car"))
+
+if let bundle = result.appIconBundle {
+    // Merge bundle.infoPlistAdditions into the app's Info.plist
+    // Write each bundle.looseFiles entry next to Assets.car: PNGs for
+    // SpringBoard's icon-render fallback path, or an .icns on macOS
+}
+```
+
 ## What it supports
 
 - `.imageset`
@@ -56,15 +58,30 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
   - JPG sources stored as preserved raw renditions (JPEG bytes passed through; original compression preserved)
   - `template-rendering-intent`, for all of the above
 - `.colorset` (sRGB and display-P3, hex or float components, dark/light appearances)
-- `.appiconset` (per-idiom and per-size, with the loose-PNG fallback that SpringBoard expects alongside `Assets.car`). PNG sources only; SVG/JPG are rejected because SpringBoard's icon-render pipeline requires PNG.
-  - Single-size icons (Xcode 14+: one 1024x1024 `universal` / `platform: ios` entry): the iPhone, iPad and Settings/Spotlight/notification sizes are generated from the master by area-averaged downscaling, and the master is kept as the store icon. The master must be exactly 1024x1024. Dark and tinted (iOS 18) entries are skipped: the default icon is used for every appearance.
-- Asset symbol generation (`GeneratedAssetSymbols.swift`, `.h` and `-Index.plist`, through `ACTool`'s `--generate-swift-asset-symbols`, `--generate-objc-asset-symbols` and `--generate-asset-symbol-index`), so `Image(.logo)` and `UIColor(resource: .brand)` work as they do with Xcode. The output matches actool's: the same naming rules and UIKit/AppKit/SwiftUI conveniences, the backwards-deployment shims for deployment targets below iOS 17, and the `#warning`s for asset names that don't make usable symbols.
+- `.appiconset` (per-idiom and per-size, with the loose-PNG fallback that SpringBoard expects alongside `Assets.car`, or the `.icns` file that macOS apps have). PNG sources only; SVG/JPG are rejected because SpringBoard's icon-render pipeline requires PNG.
+  - Single-size icons (Xcode 14+: one 1024x1024 `universal` / `platform: ios` entry): the iPhone, iPad and Settings/Spotlight/notification sizes are generated from the master by area-averaged downscaling, and the master is kept as the store icon. The master must be exactly 1024x1024. For watchOS (`platform: watchos`) the master is compiled as is, since watchOS scales it itself. Dark and tinted (iOS 18) entries are skipped: the default icon is used for every appearance.
+- Asset symbol generation (`GeneratedAssetSymbols.swift`, `.h` and `-Index.plist`, through `ACTool`'s `--generate-swift-asset-symbols`, `--generate-objc-asset-symbols` and `--generate-asset-symbol-index`), so `Image(.logo)` and `UIColor(resource: .brand)` work as they do with Xcode. The output matches actool's: the same naming rules and UIKit/AppKit/SwiftUI conveniences, the backwards-deployment shims for deployment targets below iOS 17, macOS 14 and watchOS 10, and the `#warning`s for asset names that don't make usable symbols.
+
+### Platforms
+
+The platform is `XCAssetCompiler`'s `platform`, or actool's `--platform`. As with actool, it decides which entries are used:
+
+| | iOS | macOS | watchOS |
+|---|---|---|---|
+| Idioms, besides `universal` | `iphone`, `ipad` | `mac` | `watch`, including ones with a `screen-width` |
+| Scales | 1x, 2x, 3x | 1x, 2x | 2x, and 1x for `universal` |
+| Vector images rasterised at | 1x, 2x, 3x | 1x, 2x | 2x |
+| Appearances | all | all | default only |
+| HEIF images | yes | yes | no (skipped with a warning) |
+
+Mac Catalyst (`--platform macosx --ui-framework-family uikit`) has a format of its own, which isn't supported yet.
 
 ## What it deliberately doesn't support
 
 - Multi-rendition fanout — actool emits multiple compression variants per asset (`deepmap-lzfse`, `deepmap2`, `palette-img`); this writer emits one rendition per `(idiom, scale, appearance)` tuple per source format. Sufficient for iOS 16+.
 - Data sets, sticker sets, AR reference objects
-- macOS / tvOS / watchOS asset variants beyond what the structural attribute IDs encode
+- tvOS, visionOS and Mac Catalyst
+- Mac `.iconset`s and watchOS complication sets, which are skipped with a warning
 
 These can be added; the format mechanisms in `Sources/AssetKit/CAR/` are general enough.
 

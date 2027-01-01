@@ -4,23 +4,89 @@ struct AppIconPlistResult: Sendable {
     var infoPlistAdditions: [String: any Sendable]
     var iconName: String
     var iconFiles: [IconFile]
+    /// The files to put in the bundle next to `Assets.car`.
+    var looseFiles: [LooseFile]
 }
 
 struct IconFile: Sendable, Hashable {
     var idiom: Idiom
+    /// The watches this is for, or `nil` for any.
+    var watchSize: WatchSize?
     var pointSize: Double
     var scale: Int
+    /// The icon index, which tells sizes apart in rendition keys. On iOS, it's
+    /// 1...6 for 20, 29, 40, 60, 76 and 83.5 points, and 8 for the 1024-point
+    /// store icon. On other platforms the sizes are numbered from 1, see
+    /// ``Swift/Array/numberedBySize()``.
+    var index: UInt16 = 1
     /// Name of the file the pixels came from, or the name actool would give a generated one.
     var sourceName: String
     var data: Data
-    var outputName: String
+
+    var pixels: Int { Int((pointSize * Double(scale)).rounded()) }
+}
+
+extension [IconFile] {
+    /// Sets each icon's index to the rank of its size.
+    func numberedBySize() -> [IconFile] {
+        let sizes = Set(map(\.pointSize)).sorted()
+        return map { file in
+            var file = file
+            file.index = UInt16((sizes.firstIndex(of: file.pointSize) ?? 0) + 1)
+            return file
+        }
+    }
+}
+
+extension LoadedAppIcon {
+    /// The icon with only the entries to compile for `platform`, or `nil` if
+    /// there are none.
+    ///
+    /// - Throws: ``XCAssetCompilerError/noApplicableAppIcon(_:)`` if there are
+    ///   icons, but all of them are for other platforms. Like actool, macOS
+    ///   then goes without one, as does a set that hasn't been filled in.
+    func applicable(to platform: Platform) throws -> LoadedAppIcon? {
+        let filled = contents.images.filter { $0.filename?.isEmpty == false }
+        var icon = self
+        // Dark and tinted variants (iOS 18) are not compiled yet; the default icon is used for every appearance.
+        icon.contents.images = platform.appIcons(filled).filter { ($0.appearances ?? []).isEmpty }
+        if icon.contents.images.isEmpty {
+            guard filled.isEmpty || platform == .macOS else {
+                throw XCAssetCompilerError.noApplicableAppIcon(name)
+            }
+            return nil
+        }
+        return icon
+    }
+
+    func data(of filename: String) throws -> Data {
+        let url = directory.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw XCAssetCompilerError.missingReferencedFile(asset: name, filename: filename)
+        }
+        guard SourceFormat.detect(filename: filename) == .png else {
+            throw XCAssetCompilerError.unsupportedAppIconSource(asset: name, filename: filename)
+        }
+        return try Data(contentsOf: url)
+    }
 }
 
 enum AppIconPlistEmitter {
-    static func emit(_ appIcon: LoadedAppIcon) throws -> AppIconPlistResult {
+    /// - Parameter appIcon: The entries for `platform`, see
+    ///   ``LoadedAppIcon/applicable(to:)``.
+    static func emit(_ appIcon: LoadedAppIcon, platform: Platform) throws -> AppIconPlistResult {
+        switch platform {
+        case .iOS: try emitIOS(appIcon)
+        case .macOS: try MacAppIcon.emit(appIcon)
+        case .watchOS: try WatchAppIcon.emit(appIcon)
+        }
+    }
+
+    private static func emitIOS(_ appIcon: LoadedAppIcon) throws -> AppIconPlistResult {
         var iphoneFiles: [String] = []
         var ipadFiles: [String] = []
         var allFiles: [IconFile] = []
+        var looseFiles: [LooseFile] = []
 
         let entries = try iconEntries(for: appIcon)
         for entry in entries {
@@ -29,10 +95,15 @@ enum AppIconPlistEmitter {
                 idiom: entry.idiom,
                 pointSize: entry.pointSize,
                 scale: entry.scale,
+                index: iconIndex(idiom: entry.idiom, pointSize: entry.pointSize),
                 sourceName: entry.sourceName,
-                data: entry.data,
-                outputName: bundleName
+                data: entry.data
             ))
+            let looseName = "\(bundleName)\(entry.scale == 1 ? "" : "@\(entry.scale)x").png"
+            // iPhone and iPad entries can share a name (and, when generated, pixels).
+            if !looseFiles.contains(where: { $0.name == looseName }) {
+                looseFiles.append(LooseFile(name: looseName, data: entry.data))
+            }
             switch entry.idiom {
             case .iphone:
                 if !iphoneFiles.contains(bundleName) { iphoneFiles.append(bundleName) }
@@ -76,8 +147,23 @@ enum AppIconPlistEmitter {
         return AppIconPlistResult(
             infoPlistAdditions: additions,
             iconName: appIcon.name,
-            iconFiles: allFiles
+            iconFiles: allFiles,
+            looseFiles: looseFiles
         )
+    }
+
+    /// See ``IconFile/index``.
+    private static func iconIndex(idiom: Idiom, pointSize: Double) -> UInt16 {
+        if idiom == .marketing { return 8 }
+        switch pointSize {
+        case 20: return 1
+        case 29: return 2
+        case 40: return 3
+        case 60: return 4
+        case 76: return 5
+        case 83.5: return 6
+        default: return 1
+        }
     }
 
     private struct Entry {
@@ -93,20 +179,8 @@ enum AppIconPlistEmitter {
     private static func iconEntries(for appIcon: LoadedAppIcon) throws -> [Entry] {
         var entries: [Entry] = []
         for image in appIcon.contents.images {
-            if let platform = image.platform, platform != "ios" {
-                throw XCAssetCompilerError.unsupportedAppIconPlatform(asset: appIcon.name, platform: platform)
-            }
-            // Dark and tinted variants (iOS 18) are not compiled yet; the default icon is used for every appearance.
-            if !(image.appearances ?? []).isEmpty { continue }
-
-            guard let filename = image.filename, !filename.isEmpty else {
-                throw XCAssetCompilerError.appIconSizeMissing(asset: appIcon.name, size: image.size)
-            }
-            let src = appIcon.directory.appendingPathComponent(filename)
-            guard FileManager.default.fileExists(atPath: src.path) else {
-                throw XCAssetCompilerError.missingReferencedFile(asset: appIcon.name, filename: filename)
-            }
-            let data = try Data(contentsOf: src)
+            guard let filename = image.filename else { continue }
+            let data = try appIcon.data(of: filename)
 
             if image.isSingleSizeMaster {
                 entries.append(contentsOf: try expandMaster(data, filename: filename, appIcon: appIcon))

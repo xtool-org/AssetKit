@@ -5,10 +5,13 @@ struct Rendition: Sendable {
         case bitmap(BitmapBody)
         case color(ColorBody)
         case preservedSource(PreservedSourceBody)
+        case iconSizes([IconSize])
     }
 
     var name: String
     var idiom: Idiom
+    /// The watches this is for, or `nil` for any.
+    var watchSize: WatchSize?
     var scale: Scale?
     var appearance: UInt16
     var gamut: Gamut?
@@ -57,9 +60,8 @@ struct BitmapBody: Sendable {
     var pixelsBGRA: [UInt8]
     var colorSpaceID: UInt8
     var kind: Kind
-    /// App icon sizes are told apart by the key's dimension2 slot (the "icon index"):
-    /// 1...6 for 20, 29, 40, 60, 76 and 83.5 points, 8 for the 1024-point store icon.
-    /// Matches an actool-built catalog; unused for other kinds.
+    /// App icon sizes are told apart by the key's dimension2 slot (the "icon index").
+    /// See ``IconFile/index``; unused for other kinds.
     var iconIndex: UInt16 = 1
     /// The EXIF orientation UIKit applies when drawing (1 for upright). The
     /// pixels are stored as the source file has them.
@@ -77,6 +79,15 @@ struct ColorBody: Sendable {
     /// System color name ("systemBlueColor"). The components then hold a
     /// fallback that CoreUI uses only if it cannot resolve the name.
     var systemName: String? = nil
+}
+
+/// One of the sizes an app icon has on a device. CoreUI uses the list of them
+/// to pick a rendition for the size it draws at.
+struct IconSize: Sendable, Hashable {
+    /// The width and height, rounded down.
+    var points: UInt32
+    /// See ``BitmapBody/iconIndex``.
+    var index: UInt16
 }
 
 enum VectorFormat: Sendable {

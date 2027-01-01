@@ -43,7 +43,7 @@ struct AppIconPlistTests {
         )
         let basename = tmp.deletingPathExtension().lastPathComponent
         let appIcon = LoadedAppIcon(name: basename, directory: tmp, contents: contents)
-        let result = try AppIconPlistEmitter.emit(appIcon)
+        let result = try AppIconPlistEmitter.emit(appIcon, platform: .iOS)
 
         #expect(result.iconName == basename)
         let topLevelName = result.infoPlistAdditions["CFBundleIconName"] as? String
@@ -57,8 +57,8 @@ struct AppIconPlistTests {
         #expect(files?.contains("\(basename)60x60") == true)
     }
 
-    @Test("Rejects appicon entry missing filename")
-    func missingFilenameThrows() throws {
+    @Test("A set that hasn't been filled in is no icon, and no error")
+    func emptySlots() throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppIcon-\(UUID().uuidString).appiconset", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -78,8 +78,8 @@ struct AppIconPlistTests {
             from: Data(contentsOf: tmp.appendingPathComponent("Contents.json"))
         )
         let appIcon = LoadedAppIcon(name: "AppIcon", directory: tmp, contents: contents)
-        #expect(throws: XCAssetCompilerError.self) {
-            _ = try AppIconPlistEmitter.emit(appIcon)
+        for platform in Platform.allCases {
+            #expect(try appIcon.applicable(to: platform) == nil)
         }
     }
 }

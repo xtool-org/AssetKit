@@ -49,6 +49,7 @@ struct CARLayout {
             case .image: return .image
             }
         case .color: return .color
+        case .iconSizes: return .appIcon
         // Preserved-source renditions live in the `.image` category at every
         // layer above the CSI body: FACETKEYS, BITMAPKEYS, and the rendition
         // key all reuse the same element/part as a generic PNG imageset.

@@ -48,7 +48,7 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case appIconSetInNamespace(String)
     case appIconSizeMissing(asset: String, size: String)
     case appIconSourceSizeMismatch(asset: String, filename: String, expected: String, actual: String)
-    case unsupportedAppIconPlatform(asset: String, platform: String)
+    case noApplicableAppIcon(String)
     case notADirectory(path: String)
     case tooManyAssets(count: Int)
     case unsupportedAssetType(String)
@@ -87,8 +87,8 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "AppIcon '\(asset)' declares size \(size) but no source file matched"
         case .appIconSourceSizeMismatch(let asset, let filename, let expected, let actual):
             return "AppIcon '\(asset)' source file '\(filename)' is \(actual) but its entry declares \(expected)"
-        case .unsupportedAppIconPlatform(let asset, let platform):
-            return "AppIcon '\(asset)' targets platform '\(platform)'; only ios is supported"
+        case .noApplicableAppIcon(let name):
+            return "The app icon set named \"\(name)\" did not have any applicable content."
         case .notADirectory(let path):
             return "Expected an .xcassets directory at \(path)"
         case .tooManyAssets(let count):

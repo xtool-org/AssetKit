@@ -9,6 +9,7 @@ import Foundation
 /// ordering doesn't match the reference shape, so adding a new block out
 /// of sequence here would break iOS lookups silently.
 struct CARWriter: Sendable {
+    var platform: Platform = .iOS
     var deploymentTarget: String
     var renditions: [Rendition]
 
@@ -21,12 +22,15 @@ struct CARWriter: Sendable {
         // KEYFORMAT, EXTENDED_METADATA, BITMAPKEYS. Reordering or omitting
         // a `setVariable` here breaks iOS lookups silently.
 
-        let headerBlockID = bom.addBlock(CARHeaderBlock.data(renditionCount: UInt32(renditions.count)))
+        let headerBlockID = bom.addBlock(CARHeaderBlock.data(
+            renditionCount: UInt32(renditions.count),
+            keySemantics: platform == .macOS ? 1 : 2
+        ))
         bom.setVariable("CARHEADER", blockID: headerBlockID)
 
         let identifiers = try NameIdentifiers(names: layout.assets.map(\.name))
-        let keys = renditions.map { RenditionKey(rendition: $0, identifier: identifiers[$0.name]) }
-        let keyFormat = keyFormat(for: keys)
+        let keys = renditions.map { RenditionKey(rendition: $0, identifier: identifiers[$0.name], platform: platform) }
+        let keyFormat = keyFormat(for: keys, platform: platform)
         let renditionEntries: [BOMTree.Entry] = zip(keys, renditions).map { key, rendition in
             BOMTree.Entry(
                 key: key.encode(format: keyFormat),
@@ -45,21 +49,28 @@ struct CARWriter: Sendable {
         let facetTreeID = BOMTree.insert(into: &bom, entries: facetEntries)
         bom.setVariable("FACETKEYS", blockID: facetTreeID)
 
-        let appearanceTreeID = BOMTree.insert(
-            into: &bom,
-            entries: AppearanceKeys.entries(used: layout.usedAppearances)
-        )
-        bom.setVariable("APPEARANCEKEYS", blockID: appearanceTreeID)
+        // actool leaves this out on macOS if there's only the default.
+        if platform != .macOS || layout.usedAppearances != [AppearanceKeys.any] {
+            let appearanceTreeID = BOMTree.insert(
+                into: &bom,
+                entries: AppearanceKeys.entries(used: layout.usedAppearances, platform: platform)
+            )
+            bom.setVariable("APPEARANCEKEYS", blockID: appearanceTreeID)
+        }
 
         let kfmtBlockID = bom.addBlock(KeyFormatBlock.data(attributes: keyFormat))
         bom.setVariable("KEYFORMAT", blockID: kfmtBlockID)
 
-        let extendedMetadataBlockID = bom.addBlock(ExtendedMetadata.data(deploymentTarget: deploymentTarget))
+        let extendedMetadataBlockID = bom.addBlock(
+            ExtendedMetadata.data(deploymentTarget: deploymentTarget, platform: platform)
+        )
         bom.setVariable("EXTENDED_METADATA", blockID: extendedMetadataBlockID)
 
         let bitmapAssets: [(identifier: UInt16, descriptor: Data)] = layout.assets.map { asset in
             let identifier = identifiers[asset.name]
-            let keys = asset.renditions.map { RenditionKey(rendition: $0, identifier: identifier) }
+            let keys = asset.renditions.map {
+                RenditionKey(rendition: $0, identifier: identifier, platform: platform)
+            }
             return (identifier, BitmapKeys.descriptor(keys: keys, attributes: keyFormat))
         }
         if !bitmapAssets.isEmpty {
@@ -81,6 +92,8 @@ struct CARWriter: Sendable {
             return CSIWriter.bitmap(name: rendition.name, body: body, scaleFactor: scaleFactor, flags: rendition.flags)
         case .color(let body):
             return CSIWriter.color(name: rendition.name, body: body)
+        case .iconSizes(let sizes):
+            return CSIWriter.iconSizes(name: rendition.name, sizes: sizes)
         case .preservedSource(let body):
             // Vector files are scale-free; the reference leaves
             // scaleFactor=0 for them. JPGs and HEIFs respect the @Nx suffix

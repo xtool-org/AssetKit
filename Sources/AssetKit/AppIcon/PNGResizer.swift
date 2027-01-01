@@ -7,6 +7,8 @@ import PNG
 /// Averaging is done on premultiplied alpha so transparent pixels don't bleed
 /// their (meaningless) colour into the edges.
 enum PNGResizer {
+    typealias Pixel = PNG.RGBA<UInt8>
+
     struct Decoded {
         var width: Int
         var height: Int
@@ -49,6 +51,19 @@ enum PNGResizer {
 
     /// Returns PNG bytes of `source` scaled to `width` x `height`.
     static func resize(_ source: Decoded, width: Int, height: Int) throws -> Data {
+        let image = PNG.Image(
+            packing: pixels(of: source, width: width, height: height),
+            size: (x: width, y: height),
+            layout: PNG.Layout(format: .rgba8(palette: [], fill: nil))
+        )
+        var out = MemoryDestination()
+        try image.compress(stream: &out)
+        return Data(out.bytes)
+    }
+
+    /// Returns the pixels of `source` scaled to `width` x `height`, without
+    /// premultiplied alpha.
+    static func pixels(of source: Decoded, width: Int, height: Int) -> [Pixel] {
         // Horizontal pass: `source.height` rows, each shrunk to `width` pixels.
         let horizontal = resample(
             source.pixels, outer: source.height, srcCount: source.width, dstCount: width,
@@ -69,14 +84,7 @@ enum PNGResizer {
                 clamp(scaled[i * 4 + 0] * k), clamp(scaled[i * 4 + 1] * k), clamp(scaled[i * 4 + 2] * k), clamp(a)
             )
         }
-        let image = PNG.Image(
-            packing: rgba,
-            size: (x: width, y: height),
-            layout: PNG.Layout(format: .rgba8(palette: [], fill: nil))
-        )
-        var out = MemoryDestination()
-        try image.compress(stream: &out)
-        return Data(out.bytes)
+        return rgba
     }
 
     private static func clamp(_ v: Float) -> UInt8 {

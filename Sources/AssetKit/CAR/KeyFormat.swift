@@ -8,8 +8,10 @@ import Foundation
 enum AttributeID: UInt32 {
     case element = 1
     case part = 2
+    case size = 3
     case appearance = 7
     case dimension2 = 9
+    case layer = 11
     case scale = 12
     case localization = 13
     case idiom = 15
@@ -37,13 +39,28 @@ let v1KeyFormat: [AttributeID] = [
     .part,
 ]
 
-/// The catalog's KEYFORMAT: `v1KeyFormat` without `dimension2`,
+/// ``v1KeyFormat`` for macOS, which has other attributes, in a different order.
+/// `size` and `layer` are always 0, and there's no idiom.
+let macOSKeyFormat: [AttributeID] = [
+    .appearance,
+    .localization,
+    .element,
+    .part,
+    .size,
+    .identifier,
+    .dimension2,
+    .layer,
+    .scale,
+    .displayGamut,
+]
+
+/// The catalog's KEYFORMAT: the platform's attributes without `dimension2`,
 /// `deploymentTarget` and `displayGamut` when no rendition uses them, as
 /// actool writes it (actool 27.3: a catalog of images and colors gets 8
 /// attributes, one with app icons adds `dimension2`, one with HEIF images adds
 /// `deploymentTarget`, one with display-P3 variants adds `displayGamut`).
-func keyFormat(for keys: [RenditionKey]) -> [AttributeID] {
-    v1KeyFormat.filter { attribute in
+func keyFormat(for keys: [RenditionKey], platform: Platform = .iOS) -> [AttributeID] {
+    (platform == .macOS ? macOSKeyFormat : v1KeyFormat).filter { attribute in
         switch attribute {
         case .dimension2, .deploymentTarget, .displayGamut:
             return keys.contains { $0.value(for: attribute) != 0 }

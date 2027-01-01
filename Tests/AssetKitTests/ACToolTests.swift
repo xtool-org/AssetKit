@@ -220,13 +220,36 @@ struct ACToolTests {
         #expect(pad.contains("static let shared ") && pad.contains("static let padOnly "))
     }
 
-    @Test("Only iOS platforms are supported")
-    func unsupportedPlatform() async throws {
-        let tool = try ACTool(arguments: ["--compile", "out", "--platform", "macosx", "A.xcassets"])
+    @Test("tvOS, visionOS and Mac Catalyst are errors", arguments: [
+        ["--platform", "appletvos"],
+        ["--platform", "xros"],
+        ["--platform", "macosx", "--ui-framework-family", "uikit"],
+    ])
+    func unsupportedPlatform(_ arguments: [String]) async throws {
+        let tool = try ACTool(arguments: ["--compile", "out"] + arguments + ["A.xcassets"])
         let error = await #expect(throws: ACToolError.self) {
             try await tool.run(workingDirectory: FileManager.default.temporaryDirectory)
         }
         #expect(error?.exitCode == 1)
+    }
+
+    @Test("Lists a Mac app's .icns with the outputs")
+    func macOS() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try TestCatalog.makeAppIcon(in: root.appendingPathComponent("A.xcassets"), entries: [
+            .init(json: #""idiom": "mac", "size": "16x16", "scale": "1x""#, pixels: 16),
+        ])
+        let output = try await ACTool(arguments: [
+            "--compile", "out", "--platform", "macosx", "--minimum-deployment-target", "14.0",
+            "--app-icon", "AppIcon", "--output-partial-info-plist", "out/partial.plist", "A.xcassets",
+        ]).run(workingDirectory: root)
+        let results = try #require(try plist(output))["com.apple.actool.compilation-results"] as? [String: [String]]
+        #expect(results?["output-files"]?.map { URL(fileURLWithPath: $0).lastPathComponent } == [
+            "partial.plist", "AppIcon.icns", "Assets.car",
+        ])
+        let partial = try #require(try plist(Data(contentsOf: root.appendingPathComponent("out/partial.plist"))))
+        #expect(partial as? [String: String] == ["CFBundleIconFile": "AppIcon", "CFBundleIconName": "AppIcon"])
     }
 
     // MARK: - Helpers
