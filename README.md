@@ -48,7 +48,7 @@ swift run xactool --compile out --platform iphoneos --minimum-deployment-target 
     --app-icon AppIcon --output-partial-info-plist out/partial.plist Assets.xcassets
 ```
 
-For traditional macOS catalogs, use `--platform macosx` or pass `platform: .macOS` to `XCAssetCompiler`. Mac image and color variants override matching universal slots. The compiler writes the icon as a loose `.icns` file alongside `Assets.car` and sets the Mac icon keys in the partial plist. Keep both files in the app bundle. This path expects individual 1x/2x PNG slots in a Mac `.appiconset`.
+For traditional macOS catalogs, use `--platform macosx` or pass `platform: .macOS` to `XCAssetCompiler`. Mac image and color variants override matching universal slots. The compiler writes a MultiSized Image table for the supplied point sizes in the catalog and a loose `.icns` file alongside `Assets.car` and sets the Mac icon keys in the partial plist. Keep both files in the app bundle. This path expects individual 1x/2x PNG slots in a Mac `.appiconset`.
 
 ## What it supports
 
@@ -66,7 +66,7 @@ For traditional macOS catalogs, use `--platform macosx` or pass `platform: .macO
 
 - Multi-rendition fanout — actool emits multiple compression variants per asset (`deepmap-lzfse`, `deepmap2`, `palette-img`); this writer emits one rendition per `(idiom, scale, appearance)` tuple per source format. Sufficient for iOS 16+.
 - Data sets, sticker sets, AR reference objects
-- Icon Composer files, Mac single-size icon generation, and the MultiSized Image record for icon lookup from the CAR alone
+- Icon Composer files, Mac single-size icon generation, and iOS MultiSized Image records
 - tvOS / watchOS asset variants beyond what the structural attribute IDs encode
 
 These can be added; the format mechanisms in `Sources/AssetKit/CAR/` are general enough.

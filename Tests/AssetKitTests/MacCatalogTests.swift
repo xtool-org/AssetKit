@@ -94,9 +94,57 @@ struct MacCatalogTests {
         #expect(icns[8..<12] == Data("ic11".utf8))
         #expect(icns[(16 + png.count)..<(20 + png.count)] == Data("icp5".utf8))
         let car = try Data(contentsOf: out.appendingPathComponent("Assets.car"))
+        // One MSIS entry per logical size even when the pixel dimensions match.
+        var table = ByteWriter()
+        table.writeFourCC("SISM")
+        for field: UInt32 in [1, 2, 16, 16, 1, 32, 32, 2] { table.writeLE(field) }
+        #expect(car.range(of: table.data) != nil)
         #expect(car.range(of: Data("macosx".utf8)) != nil)
         #expect(car.range(of: Data("NSAppearanceNameSystem".utf8)) != nil)
         #expect(car.range(of: Data("UIAppearanceAny".utf8)) == nil)
+    }
+
+    @Test("Mac icons index sparse point sizes in ascending order", .enabled(if: FileManager.default.fileExists(atPath: "/usr/bin/xcrun")))
+    func sparseIconSizes() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = root.appendingPathComponent("Test.xcassets")
+        try TestCatalog.make(at: catalog, colors: [], appIcons: ["Logo"])
+        let icons = catalog.appendingPathComponent("Logo.appiconset")
+        let json = """
+        {
+            "images": [
+                {"idiom":"mac","size":"128x128","scale":"1x","filename":"large.png"},
+                {"idiom":"mac","size":"32x32","scale":"2x","filename":"retina.png"},
+                {"idiom":"mac","size":"32x32","scale":"1x","filename":"small.png"}
+            ],
+            "info":{"version":1,"author":"xcode"}
+        }
+        """
+        for (size, file) in [(128, "large.png"), (64, "retina.png"), (32, "small.png")] {
+            try TestCatalog.png(size: size).write(to: icons.appendingPathComponent(file))
+        }
+        try Data(json.utf8).write(to: icons.appendingPathComponent("Contents.json"))
+        let result = try await XCAssetCompiler(deploymentTarget: "14.0", platform: .macOS).compile(catalog: catalog)
+        let car = root.appendingPathComponent("Assets.car")
+        try result.carData.write(to: car)
+        let invocation = try await Subprocess.run(
+            .path("/usr/bin/xcrun"), arguments: ["assetutil", "--info", car.path],
+            output: .data(limit: .max), error: .string(limit: .max)
+        )
+        try #require(invocation.terminationStatus.isSuccess)
+        let info = try JSONSerialization.jsonObject(with: invocation.standardOutput)
+        let entries = try #require(info as? [[String: Any]])
+        let logo = entries.filter { $0["Name"] as? String == "Logo" }
+        let tables = logo.filter { $0["AssetType"] as? String == "MultiSized Image" }
+        try #require(tables.count == 1)
+        #expect(tables[0]["Sizes"] as? [String] == ["32x32 index:1 idiom:universal", "128x128 index:2 idiom:universal"])
+        let images = logo.filter { $0["AssetType"] as? String == "Icon Image" }
+        #expect(images.count == 3)
+        for image in images {
+            let width = try #require(image["PixelWidth"] as? Int)
+            #expect(image["Icon Index"] as? Int == (width == 128 ? 2 : 1))
+        }
     }
 
     @Test("assetutil reads Mac appearance keys", .enabled(if: FileManager.default.fileExists(atPath: "/usr/bin/xcrun")))
