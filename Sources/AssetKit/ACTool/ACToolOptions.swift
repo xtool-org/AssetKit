@@ -67,6 +67,12 @@ struct ACToolOptions: ParsableCommand {
         Set(targetDevice.compactMap(TargetDevice.init(rawValue:)))
     }
 
+    @Option(help: ArgumentHelp(
+        "The app icon files to write next to Assets.car (default, all or none).",
+        valueName: "behavior"
+    ))
+    var standaloneIconBehavior = StandaloneIconBehavior.default
+
     struct UnsupportedPlatform: Error, CustomStringConvertible {
         var description: String
     }
@@ -109,7 +115,6 @@ struct ACToolOptions: ParsableCommand {
     @Option(help: .hidden) var includeLanguage: [String] = []
     @Option(help: .hidden) var launchImage: String?
     @Option(help: .hidden) var enableOnDemandResources: String?
-    @Option(help: .hidden) var standaloneIconBehavior: String?
     @Option(help: .hidden) var stickersIconRole: String?
     @Option(help: .hidden) var stickerPackIdentifierPrefix: String?
     @Option(help: .hidden) var stickerPackStringsFile: [String] = []
@@ -140,3 +145,5 @@ enum ACToolOutputFormat: String, ExpressibleByArgument, CaseIterable, Sendable {
     case xml1
     case binary1
 }
+
+extension StandaloneIconBehavior: ExpressibleByArgument {}

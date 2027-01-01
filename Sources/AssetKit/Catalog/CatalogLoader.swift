@@ -89,6 +89,7 @@ struct CatalogLoader: Sendable {
         }
 
         let decoder = JSONDecoder()
+        decoder.userInfo[.platform] = platform
 
         var imageSets: [LoadedImageSet] = []
         var colorSets: [LoadedColorSet] = []

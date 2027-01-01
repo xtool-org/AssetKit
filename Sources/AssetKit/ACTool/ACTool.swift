@@ -117,7 +117,8 @@ public struct ACTool: Sendable {
                 platform: platform,
                 deploymentTarget: options.minimumDeploymentTarget ?? platform.defaultDeploymentTarget,
                 svgRasterizer: svgRasterizer,
-                targetDevices: options.targetDevices
+                targetDevices: options.targetDevices,
+                standaloneIcons: options.standaloneIconBehavior
             )
             let result = try await compiler.compile(catalogs: catalogs, appIcon: appIcon)
             try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)

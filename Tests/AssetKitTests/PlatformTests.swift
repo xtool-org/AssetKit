@@ -145,17 +145,18 @@ struct PlatformTests {
         #expect(icon.bundle.infoPlistAdditions.count == 1)
     }
 
-    @Test("Each platform uses its own entries of a shared single-size icon set")
+    @Test("Each platform uses its own entries of a shared icon set")
     func sharedIconSet() async throws {
         let entries: [TestCatalog.IconEntry] = [
             .init(json: #""idiom": "iphone", "size": "60x60", "scale": "2x""#, pixels: 120),
             .init(json: #""idiom": "mac", "size": "16x16", "scale": "1x""#, pixels: 16),
-            .init(json: #""idiom": "universal", "platform": "watchos", "size": "1024x1024""#, pixels: 8),
+            .init(json: #""idiom": "universal", "platform": "ios", "size": "20x20", "scale": "2x""#, pixels: 40),
+            .init(json: #""idiom": "watch", "size": "40x40", "scale": "2x", "subtype": "38mm""#, pixels: 80),
         ]
-        #expect(try await appIcon(.iOS, entries: entries).files.map(\.sourceName) == ["0.png"])
+        #expect(try await appIcon(.iOS, entries: entries).files.map(\.sourceName) == ["0.png", "2.png", "2.png"])
         #expect(try await appIcon(.macOS, entries: entries).files.map(\.sourceName) == ["1.png"])
         let watch = try await appIcon(.watchOS, entries: entries).files
-        #expect(watch.map(\.sourceName) == ["2.png"])
+        #expect(watch.map(\.sourceName) == ["3.png"])
         #expect(watch.map(\.idiom) == [.watch])
     }
 
@@ -176,7 +177,88 @@ struct PlatformTests {
         ])
     }
 
+    @Test("--standalone-icon-behavior picks the files next to Assets.car")
+    func standaloneIcons() throws {
+        let png = try TestCatalog.png(size: 32)
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try png.write(to: root.appendingPathComponent("icon.png"))
+        func emit(
+            _ platform: Platform, _ entry: String, _ behavior: StandaloneIconBehavior
+        ) throws -> AppIconPlistResult {
+            let json = #"{ "images": [{ "filename": "icon.png", \#(entry) }], "info": { "version": 1, "author": "xcode" } }"#
+            let contents = try JSONDecoder().decode(AppIconContents.self, from: Data(json.utf8))
+            return try AppIconPlistEmitter.emit(
+                LoadedAppIcon(name: "AppIcon", directory: root, contents: contents),
+                platform: platform,
+                standaloneIcons: behavior
+            )
+        }
+
+        let mac = #""idiom": "mac", "size": "16x16", "scale": "2x""#
+        let none = try emit(.macOS, mac, .none)
+        #expect(none.looseFiles.isEmpty)
+        #expect(none.infoPlistAdditions as? [String: String] == ["CFBundleIconName": "AppIcon"])
+
+        let phone = #""idiom": "iphone", "size": "60x60", "scale": "2x""#
+        #expect(try emit(.iOS, phone, .all).looseFiles.map(\.name) == ["AppIcon60x60@2x.png"])
+        let phoneNone = try emit(.iOS, phone, .none)
+        #expect(phoneNone.looseFiles.isEmpty && phoneNone.iconFiles.count == 1)
+        #expect(phoneNone.infoPlistAdditions["CFBundleIconFiles"] == nil)
+        let icons = phoneNone.infoPlistAdditions["CFBundleIcons"] as? [String: any Sendable]
+        #expect(icons?["CFBundlePrimaryIcon"] as? [String: String] == ["CFBundleIconName": "AppIcon"])
+    }
+
     // MARK: Diagnostics
+
+    @Test("Icons with the wrong size, or without a slot, are left out with a warning")
+    func unusableIcons() async throws {
+        let root = try TestCatalog.makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        func applicable(_ entries: [TestCatalog.IconEntry]) async throws -> (icon: LoadedAppIcon?, warnings: [String]) {
+            let catalog = root.appendingPathComponent("\(UUID().uuidString).xcassets")
+            try TestCatalog.makeAppIcon(in: catalog, entries: entries)
+            let loaded = try await CatalogLoader(platform: .macOS).load(catalog: catalog)
+            return try #require(loaded.appIcons.first).applicable(to: .macOS)
+        }
+        func mac(_ size: String, _ scale: String, pixels: Int) -> TestCatalog.IconEntry {
+            .init(json: #""idiom": "mac", "size": "\#(size)x\#(size)", "scale": "\#(scale)""#, pixels: pixels)
+        }
+
+        let (icon, warnings) = try await applicable([
+            mac("16", "1x", pixels: 16),
+            mac("16", "1x", pixels: 16), // repeated
+            mac("32", "1x", pixels: 48), // wrong size
+            mac("32", "1x", pixels: 32), // the one before still takes up the slot
+            mac("64", "1x", pixels: 64), // not a Mac icon size
+            mac("16", "3x", pixels: 48),
+        ])
+        #expect(icon?.contents.images.map(\.filename) == ["0.png"])
+        #expect(warnings == [
+            "2.png is 48x48 but should be 32x32, so it was left out.",
+            #"The app icon set "AppIcon" has 4 unassigned children: 1.png, 3.png, 4.png, 5.png."#,
+        ])
+
+        let (none, warning) = try await applicable([mac("32", "1x", pixels: 48)])
+        #expect(none == nil)
+        #expect(warning.count == 1)
+    }
+
+    @Test("Entries for other platforms can have values AssetKit doesn't know")
+    func undecodableEntries() throws {
+        func decode(_ entry: String, for platform: Platform) throws -> Int {
+            let decoder = JSONDecoder()
+            decoder.userInfo[.platform] = platform
+            let json = #"{ "images": [\#(entry)], "info": { "version": 1, "author": "xcode" } }"#
+            return try decoder.decode(ImageSetContents.self, from: Data(json.utf8)).images.count
+        }
+        let entry = #"{ "idiom": "watch", "scale": "4x", "filename": "a.png" }"#
+        #expect(try decode(entry, for: .iOS) == 0)
+        #expect(try decode(entry, for: .macOS) == 0)
+        #expect(throws: DecodingError.self) { try decode(entry, for: .watchOS) }
+        // CarPlay has app icons, but not images.
+        #expect(try decode(#"{ "idiom": "car", "scale": "4x", "filename": "a.png" }"#, for: .iOS) == 0)
+    }
 
     @Test("Warns about HEIF images on watchOS")
     func watchHEIF() async throws {
@@ -219,7 +301,7 @@ struct PlatformTests {
         try TestCatalog.makeAppIcon(in: catalog, entries: entries)
 
         let loaded = try await CatalogLoader(platform: platform).load(catalog: catalog)
-        let icon = try #require(try loaded.appIcons.first?.applicable(to: platform))
+        let icon = try #require(try loaded.appIcons.first?.applicable(to: platform).icon)
         let files = try AppIconPlistEmitter.emit(icon, platform: platform).iconFiles
         let sizes = ImageRenderer.appIconSizeRenditions(for: icon, files: files).compactMap { rendition in
             if case .iconSizes(let sizes) = rendition.body { sizes } else { nil }

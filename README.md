@@ -45,8 +45,8 @@ try result.carData.write(to: outputURL.appendingPathComponent("Assets.car"))
 
 if let bundle = result.appIconBundle {
     // Merge bundle.infoPlistAdditions into the app's Info.plist
-    // Write each bundle.looseFiles entry next to Assets.car: PNGs for
-    // SpringBoard's icon-render fallback path, or an .icns on macOS
+    // Write each bundle.looseFiles entry next to Assets.car: PNGs on iOS,
+    // or an .icns on macOS
 }
 ```
 
@@ -58,7 +58,7 @@ if let bundle = result.appIconBundle {
   - JPG sources stored as preserved raw renditions (JPEG bytes passed through; original compression preserved)
   - `template-rendering-intent`, for all of the above
 - `.colorset` (sRGB and display-P3, hex or float components, dark/light appearances)
-- `.appiconset` (per-idiom and per-size, with the loose-PNG fallback that SpringBoard expects alongside `Assets.car`, or the `.icns` file that macOS apps have). PNG sources only; SVG/JPG are rejected because SpringBoard's icon-render pipeline requires PNG.
+- `.appiconset` (per-idiom and per-size, with the loose PNGs that iOS apps have next to `Assets.car`, or the `.icns` file that macOS apps have, as `--standalone-icon-behavior` says). PNG sources only. As with actool, files that don't have the size their entry says, and entries for a size there isn't, are left out with a warning.
   - Single-size icons (Xcode 14+: one 1024x1024 `universal` / `platform: ios` entry): the iPhone, iPad and Settings/Spotlight/notification sizes are generated from the master by area-averaged downscaling, and the master is kept as the store icon. The master must be exactly 1024x1024. For watchOS (`platform: watchos`) the master is compiled as is, since watchOS scales it itself. Dark and tinted (iOS 18) entries are skipped: the default icon is used for every appearance.
 - Asset symbol generation (`GeneratedAssetSymbols.swift`, `.h` and `-Index.plist`, through `ACTool`'s `--generate-swift-asset-symbols`, `--generate-objc-asset-symbols` and `--generate-asset-symbol-index`), so `Image(.logo)` and `UIColor(resource: .brand)` work as they do with Xcode. The output matches actool's: the same naming rules and UIKit/AppKit/SwiftUI conveniences, the backwards-deployment shims for deployment targets below iOS 17, macOS 14 and watchOS 10, and the `#warning`s for asset names that don't make usable symbols.
 

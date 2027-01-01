@@ -43,6 +43,20 @@ public enum Platform: String, Sendable, Hashable, CaseIterable {
         }
     }
 
+    /// The idioms that image and color entries for this platform can have.
+    var idioms: Set<Idiom> {
+        Set(devices.map(\.idiom)).union([.universal])
+    }
+
+    /// The idioms that app icons for this platform can have.
+    var appIconIdioms: Set<Idiom> {
+        switch self {
+        case .iOS: [.universal, .iphone, .ipad, .marketing, .car]
+        case .macOS: [.universal, .mac]
+        case .watchOS: [.universal, .watch, .watchMarketing]
+        }
+    }
+
     /// The devices to thin for when `requested` are asked for. A platform
     /// with a single one is always thinned for it, as actool does.
     func devices(requested: Set<TargetDevice>) -> Set<TargetDevice> {
@@ -138,21 +152,38 @@ extension Platform {
     /// The entries of an app icon set for this platform.
     func appIcons(_ images: [AppIconContents.Image]) -> [AppIconContents.Image] {
         images.filter { image in
-            switch image.idiom {
-            case .universal:
-                guard let appIconPlatform else { return false }
-                // Older versions of Xcode leave the platform out for iOS.
-                return (image.platform ?? "ios") == appIconPlatform
-            case .iphone, .ipad, .marketing, .car: return self == .iOS
-            case .mac: return self == .macOS
-            case .watch, .watchMarketing: return self == .watchOS
-            case .tv: return false
-            }
+            guard image.idiom == .universal else { return appIconIdioms.contains(image.idiom) }
+            guard let appIconPlatform else { return false }
+            // Older versions of Xcode leave the platform out for iOS.
+            return (image.platform ?? "ios") == appIconPlatform
+        }
+    }
+
+    /// Whether there are icons of an entry's size, scale and idiom. actool
+    /// leaves the others out, as "unassigned children".
+    func hasAppIconSlot(for image: AppIconContents.Image) -> Bool {
+        guard let (points, height) = image.pointSize, points == height else { return false }
+        if points == 1024 {
+            return [.universal, .marketing, .watch, .watchMarketing].contains(image.idiom)
+                && (image.scale ?? .x1) == .x1
+        }
+        return switch (image.idiom, points) {
+        // In the format with a single set of icons for iPhone and iPad.
+        case (.universal, _): self == .iOS
+        case (.iphone, 29): image.scale != nil
+        case (.iphone, 20), (.iphone, 40), (.iphone, 60), (.car, 60): image.scale == .x2 || image.scale == .x3
+        case (.ipad, 83.5): image.scale == .x2
+        case (.iphone, 57),
+             (.ipad, 20), (.ipad, 29), (.ipad, 40), (.ipad, 50), (.ipad, 72), (.ipad, 76),
+             (.mac, 16), (.mac, 32), (.mac, 128), (.mac, 256), (.mac, 512):
+            image.scale == .x1 || image.scale == .x2
+        case (.watch, _): image.scale == .x2 && WatchAppIcon.hasSlot(points: points, subtype: image.subtype)
+        default: false
         }
     }
 
     private func supports(_ idiom: Idiom) -> Bool {
-        idiom == .universal || devices.contains { $0.idiom == idiom }
+        idioms.contains(idiom)
     }
 
     /// watchOS has no appearances, and actool skips the entries for them.

@@ -79,7 +79,8 @@ struct AppIconPlistTests {
         )
         let appIcon = LoadedAppIcon(name: "AppIcon", directory: tmp, contents: contents)
         for platform in Platform.allCases {
-            #expect(try appIcon.applicable(to: platform) == nil)
+            let (icon, warnings) = try appIcon.applicable(to: platform)
+            #expect(icon == nil && warnings.isEmpty)
         }
     }
 }

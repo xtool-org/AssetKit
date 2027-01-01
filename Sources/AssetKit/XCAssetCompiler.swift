@@ -36,7 +36,8 @@ public struct AppIconBundle: Sendable {
 
     /// Files that must be copied into the app bundle alongside `Assets.car`:
     /// an `.icns` on macOS, none on watchOS, and PNGs on iOS, named per
-    /// `CFBundleIconFiles` entries (e.g. `AppIcon60x60@2x.png`).
+    /// `CFBundleIconFiles` entries (e.g. `AppIcon60x60@2x.png`). Depends on
+    /// ``XCAssetCompiler/standaloneIcons``.
     public var looseFiles: [LooseFile]
 
     public init(
@@ -73,17 +74,22 @@ public struct XCAssetCompiler: Sendable {
     public var targetDevices: Set<TargetDevice>
     /// The platform to compile for.
     public var platform: Platform
+    /// The files to write for the app icon next to `Assets.car`, like actool's
+    /// `--standalone-icon-behavior`.
+    public var standaloneIcons: StandaloneIconBehavior
 
     public init(
         platform: Platform = .iOS,
         deploymentTarget: String,
         svgRasterizer: any SVGRasterizer = ResvgRasterizer(),
-        targetDevices: Set<TargetDevice> = []
+        targetDevices: Set<TargetDevice> = [],
+        standaloneIcons: StandaloneIconBehavior = .default
     ) {
         self.platform = platform
         self.deploymentTarget = deploymentTarget
         self.svgRasterizer = svgRasterizer
         self.targetDevices = targetDevices
+        self.standaloneIcons = standaloneIcons
     }
 
     /// Compiles a single catalog. Its `.appiconset`, if any, becomes the
@@ -154,8 +160,15 @@ public struct XCAssetCompiler: Sendable {
         var appIconBundle: AppIconBundle?
         if let (appIcon, catalog) = appIcon {
             try await located(catalog, appIcon.relativePath) {
-                guard let appIcon = try appIcon.applicable(to: platform) else { return }
-                let plist = try AppIconPlistEmitter.emit(appIcon, platform: platform)
+                let (applicable, messages) = try appIcon.applicable(to: platform)
+                let location = assetLocation(catalog: catalog.url, relativePath: appIcon.relativePath)
+                warnings += messages.map { AssetWarning(location: location, message: $0) }
+                guard let appIcon = applicable else { return }
+                let plist = try AppIconPlistEmitter.emit(
+                    appIcon,
+                    platform: platform,
+                    standaloneIcons: standaloneIcons
+                )
                 renditions += try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles)
                 renditions += ImageRenderer.appIconSizeRenditions(for: appIcon, files: plist.iconFiles)
                 appIconBundle = AppIconBundle(

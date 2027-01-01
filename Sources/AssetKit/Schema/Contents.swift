@@ -25,6 +25,11 @@ enum Idiom: String, Codable, Sendable, Hashable {
     }
 }
 
+extension CodingUserInfoKey {
+    /// The ``Platform`` that a Contents.json is decoded for.
+    static let platform = CodingUserInfoKey(rawValue: "AssetKit.platform")!
+}
+
 private enum IdiomCodingKey: String, CodingKey {
     case idiom
 }
@@ -32,8 +37,13 @@ private enum IdiomCodingKey: String, CodingKey {
 extension KeyedDecodingContainer {
     /// Decodes an array of per-idiom entries. Entries for idioms AssetKit
     /// doesn't know (like `vision`) are skipped, instead of failing the whole
-    /// asset. ``Platform`` picks the ones to compile.
-    func decodeEntries<Entry: Decodable>(_ type: Entry.Type, forKey key: Key) throws -> [Entry] {
+    /// asset. So are ones that can't be decoded, unless their idiom is in the
+    /// platform's `idioms`. ``Platform`` picks the ones to compile from the rest.
+    func decodeEntries<Entry: Decodable>(
+        _ type: Entry.Type,
+        forKey key: Key,
+        for idioms: KeyPath<Platform, Set<Idiom>>
+    ) throws -> [Entry] {
         var list = try nestedUnkeyedContainer(forKey: key)
         var entries: [Entry] = []
         while !list.isAtEnd {
@@ -41,8 +51,14 @@ extension KeyedDecodingContainer {
             let idiom = try entryDecoder.container(keyedBy: IdiomCodingKey.self)
                 .decodeIfPresent(String.self, forKey: .idiom)
             // Without an idiom, let `Entry` report the error.
-            if let idiom, Idiom(rawValue: idiom) == nil { continue }
-            entries.append(try Entry(from: entryDecoder))
+            let knownIdiom = idiom.flatMap(Idiom.init(rawValue:))
+            if idiom != nil, knownIdiom == nil { continue }
+            do {
+                entries.append(try Entry(from: entryDecoder))
+            } catch {
+                guard let platform = entryDecoder.userInfo[.platform] as? Platform,
+                      let knownIdiom, !platform[keyPath: idioms].contains(knownIdiom) else { throw error }
+            }
         }
         return entries
     }
@@ -168,7 +184,7 @@ struct ImageSetContents: Codable, Sendable {
 extension ImageSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        images = try c.decodeEntries(Image.self, forKey: .images)
+        images = try c.decodeEntries(Image.self, forKey: .images, for: \.idioms)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
         properties = try c.decodeIfPresent(Properties.self, forKey: .properties)
     }
@@ -208,6 +224,11 @@ struct AppIconContents: Codable, Sendable {
             return (w, h)
         }
 
+        /// The number of pixels the file has to have in each direction.
+        var pixelSize: Int? {
+            pointSize.map { Int(($0.0 * Double(scale?.factor ?? 1)).rounded()) }
+        }
+
         /// A single 1024x1024 master that actool expands into every size the
         /// target needs: universal idiom, no scale (or 1x), no appearance.
         var isSingleSizeMaster: Bool {
@@ -225,7 +246,7 @@ struct AppIconContents: Codable, Sendable {
 extension AppIconContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        images = try c.decodeEntries(Image.self, forKey: .images)
+        images = try c.decodeEntries(Image.self, forKey: .images, for: \.appIconIdioms)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }
@@ -321,7 +342,7 @@ struct ColorSetContents: Codable, Sendable {
 extension ColorSetContents {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        colors = try c.decodeEntries(ColorEntry.self, forKey: .colors)
+        colors = try c.decodeEntries(ColorEntry.self, forKey: .colors, for: \.idioms)
         info = try c.decode(CatalogContents.Info.self, forKey: .info)
     }
 }

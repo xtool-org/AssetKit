@@ -3,7 +3,7 @@ import Foundation
 /// App icons on macOS: the renditions in `Assets.car`, and an `.icns` file
 /// with the smaller sizes for what doesn't read them.
 enum MacAppIcon {
-    static func emit(_ appIcon: LoadedAppIcon) throws -> AppIconPlistResult {
+    static func emit(_ appIcon: LoadedAppIcon, standaloneIcons: StandaloneIconBehavior) throws -> AppIconPlistResult {
         let files = try appIcon.contents.images.compactMap { image -> IconFile? in
             guard let (points, _) = image.pointSize, let filename = image.filename else { return nil }
             return IconFile(
@@ -14,33 +14,55 @@ enum MacAppIcon {
                 data: try appIcon.data(of: filename)
             )
         }
-        return AppIconPlistResult(
-            infoPlistAdditions: [
-                "CFBundleIconFile": appIcon.name,
-                "CFBundleIconName": appIcon.name,
-            ],
+        var result = AppIconPlistResult(
+            infoPlistAdditions: ["CFBundleIconName": appIcon.name],
             iconName: appIcon.name,
             iconFiles: files.numberedBySize(),
-            looseFiles: [LooseFile(name: "\(appIcon.name).icns", data: try icns(files))]
+            looseFiles: []
         )
+        if let elements = icnsElements(standaloneIcons) {
+            result.infoPlistAdditions["CFBundleIconFile"] = appIcon.name
+            result.looseFiles = [LooseFile(name: "\(appIcon.name).icns", data: try icns(files, elements: elements))]
+        }
+        return result
     }
 
-    /// The sizes actool puts in the `.icns`, in its order.
-    private static let icnsElements: [(type: String, points: Double, scale: Int)] = [
-        ("ic13", 128, 2),
-        ("ic11", 16, 2),
-        ("ic04", 16, 1),
-        ("ic07", 128, 1),
-    ]
+    private typealias ElementType = (type: String, points: Double, scale: Int)
+
+    /// The sizes actool puts in the `.icns`, in its order, or `nil` if it
+    /// doesn't write one.
+    private static func icnsElements(_ behavior: StandaloneIconBehavior) -> [ElementType]? {
+        switch behavior {
+        case .default: [
+            ("ic13", 128, 2),
+            ("ic11", 16, 2),
+            ("ic04", 16, 1),
+            ("ic07", 128, 1),
+        ]
+        case .all: [
+            ("ic12", 32, 2),
+            ("ic07", 128, 1),
+            ("ic13", 128, 2),
+            ("ic08", 256, 1),
+            ("ic04", 16, 1),
+            ("ic14", 256, 2),
+            ("ic09", 512, 1),
+            ("ic05", 32, 1),
+            ("ic10", 512, 2),
+            ("ic11", 16, 2),
+        ]
+        case .none: nil
+        }
+    }
 
     /// Missing sizes are made from the smallest larger icon, or else from the
     /// largest one. (actool prefers ones with the same scale, even if it has
     /// to enlarge them.)
-    private static func icns(_ files: [IconFile]) throws -> Data {
+    private static func icns(_ files: [IconFile], elements types: [ElementType]) throws -> Data {
         let bySize = files.sorted { $0.pixels < $1.pixels }
         var decoded: [String: PNGResizer.Decoded] = [:]
         var elements: [ICNS.Element] = []
-        for (type, points, scale) in icnsElements {
+        for (type, points, scale) in types {
             let pixels = Int(points) * scale
             let file = files.first { $0.pointSize == points && $0.scale == scale }
                 ?? bySize.first { $0.pixels >= pixels }
@@ -50,7 +72,7 @@ enum MacAppIcon {
             decoded[file.sourceName] = source
 
             let isExact = source.width == pixels && source.height == pixels
-            if type == "ic04" {
+            if type == "ic04" || type == "ic05" {
                 elements.append(.init(
                     type: type,
                     data: ICNS.argb(PNGResizer.pixels(of: source, width: pixels, height: pixels))
@@ -81,7 +103,7 @@ enum ICNS {
         return header("icns", length: body.count) + body
     }
 
-    /// The format of `ic04`, which can't be a PNG: `ARGB`, then each channel
+    /// The format of `ic04` and `ic05`, which can't be PNGs: `ARGB`, then each channel
     /// run-length encoded on its own.
     static func argb(_ pixels: [PNGResizer.Pixel]) -> Data {
         var out = Data("ARGB".utf8)

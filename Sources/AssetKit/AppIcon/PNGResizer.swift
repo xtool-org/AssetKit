@@ -34,6 +34,14 @@ enum PNGResizer {
         }
     }
 
+    /// The size in a PNG's header, or `nil` if it doesn't have one.
+    static func size(of png: Data) -> (width: Int, height: Int)? {
+        let header = [UInt8](png.prefix(24))
+        guard header.count == 24, header[1..<4].elementsEqual("PNG".utf8) else { return nil }
+        func integer(at offset: Int) -> Int { header[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) } }
+        return (integer(at: 16), integer(at: 20))
+    }
+
     static func decode(_ data: Data) throws -> Decoded {
         var stream = MemoryStream(bytes: [UInt8](data))
         let image = try PNG.Image.decompress(stream: &stream)

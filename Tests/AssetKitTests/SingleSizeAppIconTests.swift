@@ -74,7 +74,7 @@ struct SingleSizeAppIconTests {
         ], master: solidPNG(size: 120, rgba: (1, 2, 3, 255)))
         defer { try? FileManager.default.removeItem(at: catalog) }
 
-        let appIcon = try #require(try loadAppIcon(at: catalog).applicable(to: .iOS))
+        let appIcon = try #require(try loadAppIcon(at: catalog).applicable(to: .iOS).icon)
         #expect(try AppIconPlistEmitter.emit(appIcon, platform: .iOS).iconFiles.count == 1)
     }
 
@@ -86,22 +86,26 @@ struct SingleSizeAppIconTests {
         defer { try? FileManager.default.removeItem(at: catalog) }
 
         let appIcon = try loadAppIcon(at: catalog)
-        #expect(throws: XCAssetCompilerError.self) { _ = try AppIconPlistEmitter.emit(appIcon, platform: .iOS) }
+        #expect(throws: XCAssetCompilerError.appIconSourceSizeMismatch(
+            asset: "AppIcon", filename: "icon.png", expected: "1024x1024", actual: "64x64"
+        )) {
+            _ = try appIcon.applicable(to: .iOS)
+        }
     }
 
     @Test("An icon for only other platforms is rejected, except on macOS")
     func otherPlatformThrows() throws {
         let catalog = try makeCatalog(entries: [
             #"{ "filename": "icon.png", "idiom": "universal", "platform": "watchos", "size": "1024x1024" }"#,
-        ], master: solidPNG(size: 16, rgba: (1, 2, 3, 255)))
+        ], master: solidMaster1024())
         defer { try? FileManager.default.removeItem(at: catalog) }
 
         let appIcon = try loadAppIcon(at: catalog)
         #expect(throws: XCAssetCompilerError.noApplicableAppIcon("AppIcon")) {
             _ = try appIcon.applicable(to: .iOS)
         }
-        #expect(try appIcon.applicable(to: .macOS) == nil)
-        #expect(try appIcon.applicable(to: .watchOS)?.contents.images.count == 1)
+        #expect(try appIcon.applicable(to: .macOS).icon == nil)
+        #expect(try appIcon.applicable(to: .watchOS).icon?.contents.images.count == 1)
     }
 
     @Test("Downscaling averages instead of sampling, and keeps transparency")

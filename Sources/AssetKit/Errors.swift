@@ -46,7 +46,6 @@ public enum XCAssetCompilerError: Error, Sendable, Equatable {
     case multipleAppIconSets([String])
     case appIconNotFound(String)
     case appIconSetInNamespace(String)
-    case appIconSizeMissing(asset: String, size: String)
     case appIconSourceSizeMismatch(asset: String, filename: String, expected: String, actual: String)
     case noApplicableAppIcon(String)
     case notADirectory(path: String)
@@ -83,8 +82,6 @@ extension XCAssetCompilerError: CustomStringConvertible {
             return "Catalog has more than one .appiconset: \(names.joined(separator: ", "))"
         case .appIconNotFound(let name):
             return "None of the input catalogs contained a matching app icon set named \"\(name)\"."
-        case .appIconSizeMissing(let asset, let size):
-            return "AppIcon '\(asset)' declares size \(size) but no source file matched"
         case .appIconSourceSizeMismatch(let asset, let filename, let expected, let actual):
             return "AppIcon '\(asset)' source file '\(filename)' is \(actual) but its entry declares \(expected)"
         case .noApplicableAppIcon(let name):

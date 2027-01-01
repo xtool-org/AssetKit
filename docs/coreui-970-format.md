@@ -293,7 +293,7 @@ A watch entry can be for one size of watch, through `screen-width` in an image s
 
 The renditions are the same as on iOS, see [App icons](#app-icons), but the files and `Info.plist` keys aren't:
 
-- **macOS:** the bundle also has `<name>.icns` with `ic13` (128pt@2x), `ic11` (16pt@2x), `ic04` (16pt) and `ic07` (128pt), in this order. They're PNGs, except for `ic04`: `ARGB`, then the four channels, each run-length encoded. For a size the set doesn't have, actool resizes another icon, preferring one with the same scale; this writer uses the smallest larger one, to avoid enlarging. `Info.plist` gets `CFBundleIconFile` and `CFBundleIconName`.
+- **macOS:** the bundle also has `<name>.icns` with `ic13` (128pt@2x), `ic11` (16pt@2x), `ic04` (16pt) and `ic07` (128pt), in this order. They're PNGs, except for `ic04`: `ARGB`, then the four channels, each run-length encoded. With `--standalone-icon-behavior all`, it has every size: `ic12`, `ic07`, `ic13`, `ic08`, `ic04`, `ic14`, `ic09`, `ic05` (32pt, in the same format as `ic04`), `ic10` and `ic11`. With `none`, there's no file and no `CFBundleIconFile`. For a size the set doesn't have, actool resizes another icon, preferring one with the same scale; this writer uses the smallest larger one, to avoid enlarging. `Info.plist` gets `CFBundleIconFile` and `CFBundleIconName`.
 - **watchOS:** there are no loose files, and `Info.plist` only gets `CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName`. Each size is only valid with one `subtype`. The 40pt icon for 38mm watches has subtype 0 in its key. A single-size icon is one 1024pt rendition with idiom 5.
 
 If a set only has icons for other platforms, actool fails on iOS and watchOS, and goes without an icon on macOS. If all its slots are empty, there's no icon and no error on any platform.
@@ -318,11 +318,15 @@ Checked against actool 27.3, on every platform. An app icon has two kinds of ren
 
 CoreUI only finds the bitmaps through the lists. `assetutil` parses a catalog without them, and the home screen uses the loose PNGs next to `Assets.car` if `CFBundleIconFiles` has them. Without either, the icon is Apple's placeholder (checked in an iOS 18.5 simulator).
 
+### Entries that actool leaves out
+
+Each idiom has a fixed set of sizes and scales. The first entry for one is the one that counts, and the others, as well as ones for a size there isn't, are "unassigned children" that actool warns about. It also warns about a file that doesn't have the size its entry says, and leaves it out. This writer does the same. If nothing is left because of files with the wrong size, that's an error on iOS and watchOS, and on macOS there's no icon.
+
 ### Differences from actool on iOS
 
 - **Subtype 1792:** for an iPhone 60pt@3x icon, actool also writes a copy as 90pt@2x with `subtype=1792`, and a list for it. This writer doesn't, so the index of the store icon, which comes after it, is one lower.
 - **Single-size icons:** actool stores the 1024x1024 image as it is, once for iPhone and once for iPad, and the system scales it. This writer generates the sizes from it, and keeps it as the store icon. When the set has other entries too, only the sizes that don't have one are generated.
-- **Loose PNGs:** actool only writes `<name>60x60@2x.png` and `<name>76x76@2x~ipad.png`, or every size with `--standalone-icon-behavior all`. This writer always writes every size, without the `~ipad` suffix.
+- **Loose PNGs:** actool only writes `<name>60x60@2x.png` and `<name>76x76@2x~ipad.png`, or every size with `--standalone-icon-behavior all`. This writer always writes every size, without the `~ipad` suffix, except that neither writes any with `none`.
 - **Variants:** dark and tinted entries are skipped.
 
 ## Workflow: generating a fresh `actool` reference

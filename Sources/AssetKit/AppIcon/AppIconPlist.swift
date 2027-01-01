@@ -38,23 +38,80 @@ extension [IconFile] {
 
 extension LoadedAppIcon {
     /// The icon with only the entries to compile for `platform`, or `nil` if
-    /// there are none.
+    /// there are none, and a warning for each kind of entry that can't be used.
+    ///
+    /// Like with actool, the first entry for a slot is the one that counts,
+    /// even if it can't be used.
     ///
     /// - Throws: ``XCAssetCompilerError/noApplicableAppIcon(_:)`` if there are
     ///   icons, but all of them are for other platforms. Like actool, macOS
     ///   then goes without one, as does a set that hasn't been filled in.
-    func applicable(to platform: Platform) throws -> LoadedAppIcon? {
+    ///   ``XCAssetCompilerError/appIconSourceSizeMismatch(asset:filename:expected:actual:)``
+    ///   if the files that are left all have the wrong size, except on macOS.
+    func applicable(to platform: Platform) throws -> (icon: LoadedAppIcon?, warnings: [String]) {
+        struct Slot: Hashable {
+            var idiom: Idiom
+            var size: String
+            var scale: Scale
+            var subtype: String?
+        }
+
         let filled = contents.images.filter { $0.filename?.isEmpty == false }
-        var icon = self
         // Dark and tinted variants (iOS 18) are not compiled yet; the default icon is used for every appearance.
-        icon.contents.images = platform.appIcons(filled).filter { ($0.appearances ?? []).isEmpty }
-        if icon.contents.images.isEmpty {
+        let entries = platform.appIcons(contents.images).filter { ($0.appearances ?? []).isEmpty }
+        guard entries.contains(where: { $0.filename?.isEmpty == false }) else {
             guard filled.isEmpty || platform == .macOS else {
                 throw XCAssetCompilerError.noApplicableAppIcon(name)
             }
-            return nil
+            return (nil, [])
         }
-        return icon
+
+        var slots: Set<Slot> = []
+        var images: [AppIconContents.Image] = []
+        var unassigned: [String] = []
+        var mismatches: [XCAssetCompilerError] = []
+        var warnings: [String] = []
+        for image in entries {
+            let filename = image.filename.flatMap { $0.isEmpty ? nil : $0 }
+            let slot = Slot(
+                idiom: image.idiom,
+                size: image.size,
+                scale: image.scale ?? .x1,
+                subtype: image.idiom == .watch ? image.subtype : nil
+            )
+            guard platform.hasAppIconSlot(for: image), slots.insert(slot).inserted else {
+                if let filename { unassigned.append(filename) }
+                continue
+            }
+            guard let filename, let expected = image.pixelSize else { continue }
+            if let (width, height) = PNGResizer.size(of: try data(of: filename)), (width, height) != (expected, expected) {
+                mismatches.append(.appIconSourceSizeMismatch(
+                    asset: name,
+                    filename: filename,
+                    expected: "\(expected)x\(expected)",
+                    actual: "\(width)x\(height)"
+                ))
+                warnings.append(
+                    "\(filename) is \(width)x\(height) but should be \(expected)x\(expected), so it was left out."
+                )
+                continue
+            }
+            images.append(image)
+        }
+        if !unassigned.isEmpty {
+            let children = unassigned.count == 1 ? "an unassigned child" : "\(unassigned.count) unassigned children"
+            warnings.append(
+                "The app icon set \"\(name)\" has \(children): \(unassigned.joined(separator: ", "))."
+            )
+        }
+
+        guard !images.isEmpty else {
+            if platform != .macOS, let mismatch = mismatches.first { throw mismatch }
+            return (nil, warnings)
+        }
+        var icon = self
+        icon.contents.images = images
+        return (icon, warnings)
     }
 
     func data(of filename: String) throws -> Data {
@@ -69,18 +126,37 @@ extension LoadedAppIcon {
     }
 }
 
+/// Which files an app icon gets next to `Assets.car`, like actool's
+/// `--standalone-icon-behavior`.
+public enum StandaloneIconBehavior: String, Sendable, Hashable, CaseIterable {
+    /// On macOS, an `.icns` with the smaller sizes. On iOS, a PNG of every
+    /// size (actool only has the home screen ones).
+    case `default`
+    /// Every size. The same as ``default`` on iOS.
+    case all
+    /// None, and no mention of them in `Info.plist`.
+    case none
+}
+
 enum AppIconPlistEmitter {
     /// - Parameter appIcon: The entries for `platform`, see
     ///   ``LoadedAppIcon/applicable(to:)``.
-    static func emit(_ appIcon: LoadedAppIcon, platform: Platform) throws -> AppIconPlistResult {
+    static func emit(
+        _ appIcon: LoadedAppIcon,
+        platform: Platform,
+        standaloneIcons: StandaloneIconBehavior = .default
+    ) throws -> AppIconPlistResult {
         switch platform {
-        case .iOS: try emitIOS(appIcon)
-        case .macOS: try MacAppIcon.emit(appIcon)
+        case .iOS: try emitIOS(appIcon, standaloneIcons: standaloneIcons)
+        case .macOS: try MacAppIcon.emit(appIcon, standaloneIcons: standaloneIcons)
         case .watchOS: try WatchAppIcon.emit(appIcon)
         }
     }
 
-    private static func emitIOS(_ appIcon: LoadedAppIcon) throws -> AppIconPlistResult {
+    private static func emitIOS(
+        _ appIcon: LoadedAppIcon,
+        standaloneIcons: StandaloneIconBehavior
+    ) throws -> AppIconPlistResult {
         var iphoneFiles: [String] = []
         var ipadFiles: [String] = []
         var allFiles: [IconFile] = []
@@ -96,6 +172,7 @@ enum AppIconPlistEmitter {
                 sourceName: entry.sourceName,
                 data: entry.data
             ))
+            guard standaloneIcons != .none else { continue }
             let looseName = "\(bundleName)\(entry.scale == 1 ? "" : "@\(entry.scale)x").png"
             // iPhone and iPad entries can share a name (and, when generated, pixels).
             if !looseFiles.contains(where: { $0.name == looseName }) {
@@ -114,11 +191,8 @@ enum AppIconPlistEmitter {
         var bundleIcons: [String: any Sendable] = [
             "CFBundleIconName": appIcon.name,
         ]
-        if !iphoneFiles.isEmpty {
-            bundleIcons["CFBundlePrimaryIcon"] = [
-                "CFBundleIconName": appIcon.name,
-                "CFBundleIconFiles": iphoneFiles,
-            ] as [String: any Sendable]
+        if entries.contains(where: { $0.idiom == .iphone }) {
+            bundleIcons["CFBundlePrimaryIcon"] = primaryIcon(appIcon, files: iphoneFiles)
         }
 
         var additions: [String: any Sendable] = [
@@ -126,13 +200,10 @@ enum AppIconPlistEmitter {
             "CFBundleIconName": appIcon.name,
         ]
 
-        if !ipadFiles.isEmpty {
+        if entries.contains(where: { $0.idiom == .ipad }) {
             additions["CFBundleIcons~ipad"] = [
                 "CFBundleIconName": appIcon.name,
-                "CFBundlePrimaryIcon": [
-                    "CFBundleIconName": appIcon.name,
-                    "CFBundleIconFiles": ipadFiles,
-                ] as [String: any Sendable],
+                "CFBundlePrimaryIcon": primaryIcon(appIcon, files: ipadFiles),
             ] as [String: any Sendable]
         }
 
@@ -147,6 +218,12 @@ enum AppIconPlistEmitter {
             iconFiles: allFiles.numberedBySize(),
             looseFiles: looseFiles
         )
+    }
+
+    private static func primaryIcon(_ appIcon: LoadedAppIcon, files: [String]) -> [String: any Sendable] {
+        var icon: [String: any Sendable] = ["CFBundleIconName": appIcon.name]
+        if !files.isEmpty { icon["CFBundleIconFiles"] = files }
+        return icon
     }
 
     private struct Entry {
@@ -164,21 +241,18 @@ enum AppIconPlistEmitter {
         var entries: [Entry] = []
         var generated: [Entry] = []
         for image in appIcon.contents.images {
-            guard let filename = image.filename else { continue }
+            guard let filename = image.filename, let (points, _) = image.pointSize else { continue }
             let data = try appIcon.data(of: filename)
 
             if image.isSingleSizeMaster {
                 generated = try expandMaster(data, filename: filename, appIcon: appIcon)
                 continue
             }
-            guard let (points, _) = image.pointSize, let scale = image.scale?.factor else {
-                throw XCAssetCompilerError.appIconSizeMissing(asset: appIcon.name, size: image.size)
-            }
             for idiom in image.idiom == .universal ? [.iphone, .ipad] : [image.idiom] {
                 entries.append(Entry(
                     idiom: idiom,
                     pointSize: points,
-                    scale: scale,
+                    scale: image.scale?.factor ?? 1,
                     sourceName: filename,
                     data: data
                 ))
@@ -204,14 +278,6 @@ enum AppIconPlistEmitter {
 
     private static func expandMaster(_ data: Data, filename: String, appIcon: LoadedAppIcon) throws -> [Entry] {
         let master = try PNGResizer.decode(data)
-        guard master.width == 1024, master.height == 1024 else {
-            throw XCAssetCompilerError.appIconSourceSizeMismatch(
-                asset: appIcon.name,
-                filename: filename,
-                expected: "1024x1024",
-                actual: "\(master.width)x\(master.height)"
-            )
-        }
         var resized: [Int: Data] = [:]
         var out: [Entry] = []
         for size in generatedSizes {
