@@ -108,6 +108,36 @@ enum CSIWriter {
         return header + tvl + envelope
     }
 
+    /// App icon size list, laid out like actool's: an empty header apart from
+    /// the layout, the same TVL as a named color, then an `MSIS` record.
+    static func multiSize(name: String, body: MultiSizeBody) -> Data {
+        let tvl = CSITVL.encode([.colorSlice, .orientation(1)])
+        var w = ByteWriter()
+        w.write([UInt8]("SISM".utf8))
+        w.writeLE(UInt32(1))
+        w.writeLE(UInt32(body.sizes.count))
+        for size in body.sizes {
+            w.writeLE(size.width)
+            w.writeLE(size.height)
+            w.writeLE(UInt32(size.iconIndex))
+        }
+        let payload = w.data
+        let header = CSIHeader.encode(
+            renditionFlags: 0,
+            width: 0,
+            height: 0,
+            scaleFactor: 0,
+            pixelFormat: 0,
+            colorSpace: 0,
+            layout: .multiSizeImage,
+            name: name,
+            tvlLength: UInt32(tvl.count),
+            bitmapCount: 1,
+            renditionLength: UInt32(payload.count)
+        )
+        return header + tvl + payload
+    }
+
     /// Named color, laid out like actool's: header scale, pixel format and
     /// color space all zero, a TVL of 1004 (zeros) and 1006 (1), then a COLR
     /// record.
