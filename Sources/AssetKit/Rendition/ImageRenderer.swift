@@ -151,8 +151,6 @@ enum ImageRenderer {
     }
 
     /// The lists of the sizes an app icon has, one for each device it's for.
-    /// Only macOS and watchOS icons get them so far. actool also writes them
-    /// for iOS.
     static func appIconSizeRenditions(for appIcon: LoadedAppIcon, files: [IconFile]) -> [Rendition] {
         struct Device: Hashable {
             var idiom: Idiom

@@ -159,6 +159,23 @@ struct PlatformTests {
         #expect(watch.map(\.idiom) == [.watch])
     }
 
+    @Test("iOS icons are numbered by size, with lists for iPhone and iPad")
+    func iOSIcon() async throws {
+        let icon = try await appIcon(.iOS, entries: [
+            .init(json: #""idiom": "iphone", "size": "57x57", "scale": "1x""#, pixels: 57),
+            .init(json: #""idiom": "iphone", "size": "29x29", "scale": "1x""#, pixels: 29),
+            .init(json: #""idiom": "ipad", "size": "83.5x83.5", "scale": "2x""#, pixels: 167),
+            // both an iPhone and an iPad icon
+            .init(json: #""idiom": "universal", "platform": "ios", "size": "38x38", "scale": "2x""#, pixels: 76),
+        ])
+        #expect(icon.files.map(\.idiom) == [.iphone, .iphone, .ipad, .iphone, .ipad])
+        #expect(icon.files.map(\.index) == [3, 1, 4, 2, 2])
+        #expect(icon.sizes == [
+            [IconSize(points: 29, index: 1), IconSize(points: 38, index: 2), IconSize(points: 57, index: 3)],
+            [IconSize(points: 38, index: 2), IconSize(points: 83, index: 4)],
+        ])
+    }
+
     // MARK: Diagnostics
 
     @Test("Warns about HEIF images on watchOS")

@@ -17,7 +17,7 @@ import Foundation
 /// Without this tree present, `UIImage(named:)` returns nil on device even
 /// though `assetutil --info` parses the file cleanly and FACETKEYS/RENDITIONS
 /// resolve correctly. SpringBoard's appicon-render path does NOT depend on
-/// BITMAPKEYS (the home icon still renders via the loose-PNG fallback).
+/// BITMAPKEYS.
 enum BitmapKeys {
     /// One asset's descriptor, from the keys of all its renditions. actool
     /// writes one for every asset, colors included.

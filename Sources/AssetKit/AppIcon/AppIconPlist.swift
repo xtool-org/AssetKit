@@ -14,10 +14,8 @@ struct IconFile: Sendable, Hashable {
     var watchSize: WatchSize?
     var pointSize: Double
     var scale: Int
-    /// The icon index, which tells sizes apart in rendition keys. On iOS, it's
-    /// 1...6 for 20, 29, 40, 60, 76 and 83.5 points, and 8 for the 1024-point
-    /// store icon. On other platforms the sizes are numbered from 1, see
-    /// ``Swift/Array/numberedBySize()``.
+    /// The icon index, which tells sizes apart in rendition keys, and is how
+    /// ``IconSize`` refers to them. See ``Swift/Array/numberedBySize()``.
     var index: UInt16 = 1
     /// Name of the file the pixels came from, or the name actool would give a generated one.
     var sourceName: String
@@ -95,7 +93,6 @@ enum AppIconPlistEmitter {
                 idiom: entry.idiom,
                 pointSize: entry.pointSize,
                 scale: entry.scale,
-                index: iconIndex(idiom: entry.idiom, pointSize: entry.pointSize),
                 sourceName: entry.sourceName,
                 data: entry.data
             ))
@@ -147,23 +144,9 @@ enum AppIconPlistEmitter {
         return AppIconPlistResult(
             infoPlistAdditions: additions,
             iconName: appIcon.name,
-            iconFiles: allFiles,
+            iconFiles: allFiles.numberedBySize(),
             looseFiles: looseFiles
         )
-    }
-
-    /// See ``IconFile/index``.
-    private static func iconIndex(idiom: Idiom, pointSize: Double) -> UInt16 {
-        if idiom == .marketing { return 8 }
-        switch pointSize {
-        case 20: return 1
-        case 29: return 2
-        case 40: return 3
-        case 60: return 4
-        case 76: return 5
-        case 83.5: return 6
-        default: return 1
-        }
     }
 
     private struct Entry {
@@ -174,24 +157,36 @@ enum AppIconPlistEmitter {
         var data: Data
     }
 
-    /// The icons to emit: one per `Contents.json` entry, or, for the single-size
-    /// format, the sizes generated from the 1024x1024 master.
+    /// The icons to emit: one per `Contents.json` entry, and the sizes generated
+    /// from a 1024x1024 master that don't have one. `universal` entries for a
+    /// size are both an iPhone and an iPad icon.
     private static func iconEntries(for appIcon: LoadedAppIcon) throws -> [Entry] {
         var entries: [Entry] = []
+        var generated: [Entry] = []
         for image in appIcon.contents.images {
             guard let filename = image.filename else { continue }
             let data = try appIcon.data(of: filename)
 
             if image.isSingleSizeMaster {
-                entries.append(contentsOf: try expandMaster(data, filename: filename, appIcon: appIcon))
+                generated = try expandMaster(data, filename: filename, appIcon: appIcon)
                 continue
             }
-            guard let (w, _) = image.pointSize, let scale = image.scale?.factor else {
+            guard let (points, _) = image.pointSize, let scale = image.scale?.factor else {
                 throw XCAssetCompilerError.appIconSizeMissing(asset: appIcon.name, size: image.size)
             }
-            entries.append(Entry(idiom: image.idiom, pointSize: w, scale: scale, sourceName: filename, data: data))
+            for idiom in image.idiom == .universal ? [.iphone, .ipad] : [image.idiom] {
+                entries.append(Entry(
+                    idiom: idiom,
+                    pointSize: points,
+                    scale: scale,
+                    sourceName: filename,
+                    data: data
+                ))
+            }
         }
-        return entries
+        return entries + generated.filter { icon in
+            !entries.contains { ($0.idiom, $0.pointSize, $0.scale) == (icon.idiom, icon.pointSize, icon.scale) }
+        }
     }
 
     /// Point sizes and scales actool generates from a single-size master for iOS.

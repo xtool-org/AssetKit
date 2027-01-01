@@ -94,7 +94,7 @@ The APPEARANCEKEYS tree maps appearance name strings to the numeric IDs that app
 
 For iOS, actool 27.1 also writes `UIAppearanceHighContrastAny` (2), `UIAppearanceHighContrastDark` (3), `UIAppearanceLight` (4) and `UIAppearanceHighContrastLight` (5) for high-contrast and light variants, each only when a rendition uses it.
 
-Registering only the macOS names produces a catalog where `UIImage(named:)` returns nil at runtime for every asset, even though `assetutil --info` parses cleanly. SpringBoard's appicon path doesn't depend on APPEARANCEKEYS (it falls back to loose PNGs we emit alongside `Assets.car`, see §"SpringBoard fallback" below), which masks the bug for icon-only catalogs.
+Registering only the macOS names produces a catalog where `UIImage(named:)` returns nil at runtime for every asset, even though `assetutil --info` parses cleanly. App icons don't show the bug if there are loose PNGs to fall back to, see [App icons](#app-icons).
 
 On macOS, the others are `NSAppearanceNameAccessibilitySystem` (3), `NSAppearanceNameAccessibilityDarkAqua` (6), `NSAppearanceNameAqua` (8, for light variants) and `NSAppearanceNameAccessibilityAqua` (9). The IDs in rendition keys follow. There, actool leaves out APPEARANCEKEYS altogether when a catalog only has default appearances.
 
@@ -291,14 +291,7 @@ A watch entry can be for one size of watch, through `screen-width` in an image s
 
 ### App icons on macOS and watchOS
 
-The icon index (`dimension2`) is the rank of the icon's point size among those in the set, starting at 1, rather than a fixed number per size. Next to the bitmaps (`part=220`) there's a list of the sizes for each idiom and subtype: `part=218`, scale 1, CSI layout 1010, with the same header and TVL as a color, then
-
-| Field | Value |
-|---|---|
-| magic | `SISM`, in this order on disk |
-| version | 1 |
-| count | number of sizes |
-| sizes | width, height (points) and icon index, `u32` each |
+The renditions are the same as on iOS, see [App icons](#app-icons), but the files and `Info.plist` keys aren't:
 
 - **macOS:** the bundle also has `<name>.icns` with `ic13` (128pt@2x), `ic11` (16pt@2x), `ic04` (16pt) and `ic07` (128pt), in this order. They're PNGs, except for `ic04`: `ARGB`, then the four channels, each run-length encoded. For a size the set doesn't have, actool resizes another icon, preferring one with the same scale; this writer uses the smallest larger one, to avoid enlarging. `Info.plist` gets `CFBundleIconFile` and `CFBundleIconName`.
 - **watchOS:** there are no loose files, and `Info.plist` only gets `CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName`. Each size is only valid with one `subtype`. The 40pt icon for 38mm watches has subtype 0 in its key. A single-size icon is one 1024pt rendition with idiom 5.
@@ -309,37 +302,28 @@ Mac Catalyst (`--platform macosx --ui-framework-family uikit`) mixes the two: iO
 
 Implementation: [Sources/AssetKit/Catalog/Platform.swift](../Sources/AssetKit/Catalog/Platform.swift).
 
-## SpringBoard fallback (loose-PNG escape hatch)
+## App icons
 
-The library emits loose PNGs into the bundle root alongside `Assets.car`, named per `CFBundleIconFiles` (e.g. `AppIcon60x60@2x.png`). These are not redundant with the CAR-embedded renditions — they exist because SpringBoard's home-screen icon-render pipeline uses the loose-PNG fallback whenever CoreUI's rendition lookup misses.
+Checked against actool 27.3, on every platform. An app icon has two kinds of renditions:
 
-This writer's `NameIdentifier` is `CRC32-IEEE(name) & 0xFFFF`, or the next free number if another name in the catalog has the same one. Like actool's, identifiers are unique in a catalog: with a shared one, looking up one asset can return the other. `actool`'s hash function differs. The truncated CRC32 produces a value that matches across this writer's own FACETKEYS and RENDITIONS trees (which is what CoreUI requires for lookup), but doesn't match what SpringBoard would compute for the same asset name. The loose-PNG fallback masks this for app icons.
+- A bitmap (`element=85`, `part=220`) for each file, named after the file rather than the set. The icon index (`dimension2`) is the rank of the icon's point size among all those in the set, starting at 1.
+- A list of the sizes (`part=218`, scale 1, CSI layout 1010) for each idiom and subtype, the store icon's included, with the same header and TVL as a color, then
 
-Imagesets have no such fallback. This is why divergences #4-6 above gate `UIImage(named:)` for image assets — there's no second chance.
+| Field | Value |
+|---|---|
+| magic | `SISM`, in this order on disk |
+| version | 1 |
+| count | number of sizes |
+| sizes | width, height (points, rounded down) and icon index, `u32` each |
 
-## App icons: what actool emits, and what is still unverified
+CoreUI only finds the bitmaps through the lists. `assetutil` parses a catalog without them, and the home screen uses the loose PNGs next to `Assets.car` if `CFBundleIconFiles` has them. Without either, the icon is Apple's placeholder (checked in an iOS 18.5 simulator).
 
-Observed in a catalog compiled by Xcode 26.5 from a multi-size `.appiconset` (iPhone and iPad 20/29/40/60/76/83.5 pt plus a 1024 px store icon), dumped without `assetutil`:
+### Differences from actool on iOS
 
-- One bitmap rendition (`element=85`, `part=220`) per source file, named after the file (`AppIcon-60x60@2x.png`), not after the set.
-- The `dimension2` slot is the icon index: 1, 2, 3, 4, 5, 6 for 20, 29, 40, 60, 76, 83.5 pt, and 8 for the store icon (`idiom=6`, `ios-marketing`). This writer follows that mapping, so icons of the same idiom and scale no longer collide on one key.
-- Additional `part=218` records named `AppIcon` with no pixel data (one per scale / idiom / subtype). This writer only emits them for macOS and watchOS, see [Platforms](#platforms).
-- The loose PNGs next to `Assets.car` are only `AppIcon60x60@2x.png` and `AppIcon76x76@2x~ipad.png`, with `CFBundleIconFiles` limited to those names plus `CFBundleIconName`. This writer emits every size, without the `~ipad` suffix.
-- That catalog's `KEYFORMAT` has ten tokens (attribute 8 sits between `dimension2` and `identifier`). This writer lists only the attributes the catalog uses (see section 1).
-
-Single-size icons (`{"platform": "ios", "size": "1024x1024"}`) are handled by generating the same per-size set from the master (area-averaged downscale), then going through the multi-size path. Whether actool emits the same renditions for a single-size source (it probably does, for the sizes the deployment target needs) has not been checked against actool output. Dark and tinted entries are skipped.
-
-To settle it on a Mac, compile a single-size catalog and compare:
-
-```sh
-xcrun actool --compile out --platform iphoneos --minimum-deployment-target 17.0 \
-  --app-icon AppIcon --output-partial-info-plist out/partial.plist \
-  --output-format human-readable-text Single.xcassets
-xcrun assetutil --info out/Assets.car | jq '.[] | {Name, RenditionName, Idiom, Scale, Appearance, PixelWidth}'
-cat out/partial.plist; ls out
-```
-
-Run it once with the default icon only and once with dark and tinted images added, and compare the rendition list, `Appearance` values and the partial plist with this writer's output.
+- **Subtype 1792:** for an iPhone 60pt@3x icon, actool also writes a copy as 90pt@2x with `subtype=1792`, and a list for it. This writer doesn't, so the index of the store icon, which comes after it, is one lower.
+- **Single-size icons:** actool stores the 1024x1024 image as it is, once for iPhone and once for iPad, and the system scales it. This writer generates the sizes from it, and keeps it as the store icon. When the set has other entries too, only the sizes that don't have one are generated.
+- **Loose PNGs:** actool only writes `<name>60x60@2x.png` and `<name>76x76@2x~ipad.png`, or every size with `--standalone-icon-behavior all`. This writer always writes every size, without the `~ipad` suffix.
+- **Variants:** dark and tinted entries are skipped.
 
 ## Workflow: generating a fresh `actool` reference
 

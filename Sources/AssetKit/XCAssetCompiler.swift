@@ -19,11 +19,10 @@ public struct CompileResult: Sendable {
     }
 }
 
-/// App-bundle glue derived from the catalog's `.appiconset`. The .car
-/// alone is not enough to ship an iOS app icon: SpringBoard's icon-render
-/// pipeline falls back to a set of loose PNGs in the bundle root, and the
-/// `Info.plist` must declare them. macOS apps have an `.icns` file instead,
-/// and watchOS apps only need the `Info.plist` keys.
+/// App-bundle glue derived from the catalog's `.appiconset`. The `Info.plist`
+/// must name the icon in the .car. iOS apps also have loose PNGs in the bundle
+/// root, which the `Info.plist` lists, for what doesn't read the .car. macOS
+/// apps have an `.icns` file instead, and watchOS apps don't have any.
 public struct AppIconBundle: Sendable {
     /// The basename of the `.appiconset` (e.g. "AppIcon"), used as the
     /// `CFBundleIconName` value.
@@ -37,11 +36,7 @@ public struct AppIconBundle: Sendable {
 
     /// Files that must be copied into the app bundle alongside `Assets.car`:
     /// an `.icns` on macOS, none on watchOS, and PNGs on iOS, named per
-    /// `CFBundleIconFiles` entries (e.g. `AppIcon60x60@2x.png`). SpringBoard's
-    /// icon-rendering pipeline reads the PNGs directly when CoreUI's rendition
-    /// lookup misses (which happens when our CRC32-derived NameIdentifier
-    /// differs from actool's hash) -- without them, home-screen icons fail to
-    /// render.
+    /// `CFBundleIconFiles` entries (e.g. `AppIcon60x60@2x.png`).
     public var looseFiles: [LooseFile]
 
     public init(
@@ -162,9 +157,7 @@ public struct XCAssetCompiler: Sendable {
                 guard let appIcon = try appIcon.applicable(to: platform) else { return }
                 let plist = try AppIconPlistEmitter.emit(appIcon, platform: platform)
                 renditions += try ImageRenderer.appIconRenditions(for: appIcon, files: plist.iconFiles)
-                if platform != .iOS {
-                    renditions += ImageRenderer.appIconSizeRenditions(for: appIcon, files: plist.iconFiles)
-                }
+                renditions += ImageRenderer.appIconSizeRenditions(for: appIcon, files: plist.iconFiles)
                 appIconBundle = AppIconBundle(
                     primaryIconName: plist.iconName,
                     infoPlistAdditions: plist.infoPlistAdditions,

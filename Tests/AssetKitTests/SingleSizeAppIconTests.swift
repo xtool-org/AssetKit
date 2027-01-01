@@ -24,6 +24,15 @@ struct SingleSizeAppIconTests {
         #expect(renditions.count == 18)
         #expect(Set(renditions.map { RenditionKey(rendition: $0, identifier: 7).encode() }).count == renditions.count)
 
+        // the size lists refer to them by that index
+        let sizes = ImageRenderer.appIconSizeRenditions(
+            for: appIcon,
+            files: try AppIconPlistEmitter.emit(appIcon, platform: .iOS).iconFiles
+        )
+        #expect(sizes.map(\.idiom) == [.iphone, .ipad, .marketing])
+        #expect(Set(sizes.map { RenditionKey(rendition: $0, identifier: 7).part }) == [218])
+        #expect(result.carData.range(of: Data("SISM".utf8)) != nil)
+
         let bundle = try #require(result.appIconBundle)
         #expect(bundle.primaryIconName == "AppIcon")
         let icons = bundle.infoPlistAdditions["CFBundleIcons"] as? [String: any Sendable]
